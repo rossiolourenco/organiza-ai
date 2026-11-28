@@ -19,6 +19,20 @@
 | API | `https://organizaai.evox.net.br/api` por padrão | produção |
 | Testes | Jest + Testing Library; ESLint; typecheck; Expo Doctor | suíte existente |
 | Distribuição | Expo/EAS; build assinado pendente de credenciais Apple/Google | pendência de release |
+| Módulos | **Tarefas** e **Finanças** (4.0) com seletor de módulo; Finanças visível só se `GET /api/modulos` habilitar | ADR-0002/0011 (organiza-ai-web), ADR-0003 (este repo) |
+| Framework de padrões | dev-standards **v2.0.0**, submódulo Git em `dev-standards/` | ADR-0002 (este repo) |
+
+## Convenções do projeto
+
+| Item | Decisão |
+|---|---|
+| Fonte da verdade do produto | Specs, regras e contratos em `../organiza-ai-web/docs/` (`specs/`, `financas/`) |
+| Dinheiro | Recebido como `valorCentavos` + `moeda`; formatado com `Intl.NumberFormat('pt-BR')`; entrada convertida para centavos; **sem cálculo autoritativo no app** |
+| Erros | Ler Problem Details (`code`, `errors`, `message`) da API |
+| Idempotência | Criações financeiras enviam `Idempotency-Key` gerada por envio de formulário |
+| Dados financeiros locais | Só em memória/estado; nada em AsyncStorage sem ADR (o módulo ativo pode ficar salvo) |
+| Idioma | Código em português sem acento, como o resto do app (ADR-0004 do organiza-ai-web) |
+| Testes | Jest + Testing Library; toda tela nova com estados carregando/vazio/erro |
 
 ## Alternativas consideradas
 
@@ -46,5 +60,6 @@ navegador/estado.
 ## Referências
 
 - `dev-standards/AI-GUIDELINES.md`
-- `dev-standards/PROJECT-SCOPE.md`
+- `docs/DEV-STANDARDS-SCOPE.md` (antigo `dev-standards/PROJECT-SCOPE.md`)
+- `../organiza-ai-web/docs/financas/` e `../organiza-ai-web/docs/specs/`
 - `docs/DEV-STANDARDS-COMPLIANCE.md`
