@@ -10,16 +10,18 @@ npm run verify
 O script `scripts/verify-premium.sh` cobre:
 
 1. commit e branch atuais;
-2. `dev-standards`, `STACK.md`, `AGENTS.md` e `opencode.json` válido;
-3. versão do app exatamente `3.2.0`;
-4. integridade do framework contra a fonte canônica;
+2. `STACK.md`, `AGENTS.md` e `opencode.jsonc` válido (linhas de comentário `//` e vírgulas finais
+   removidas antes do parse);
+3. versão de `VERSION` conferida em `package.json` e `app.json`;
+4. submódulo `dev-standards/` na tag declarada no `STACK.md`
+   (`git describe --tags --exact-match`);
 5. `SecurityScreen`, rota `/seguranca`, `DashboardScreen`, `TasksScreen`;
 6. marcadores `Sua senha protege`, `Seu dia, com mais intenção` e `Seu espaço`;
 7. ausência de `IP do servidor` e do slogan acadêmico no código ativo;
 8. `git diff --check`;
 9. typecheck;
 10. lint;
-11. testes Jest (50);
+11. testes Jest;
 12. export Web/Android/iOS.
 
 ## 2. O que não cobre
@@ -35,7 +37,7 @@ O script `scripts/verify-premium.sh` cobre:
 - Login sem IP.
 - Dashboard “Seu dia, com mais intenção.”.
 - Cinco abas visíveis e navegáveis.
-- Perfil com `v3.2.0`.
+- Perfil com a versão de `VERSION`.
 - Segurança com três campos e mostrar/ocultar.
 - Troca de senha → login com a nova → senha antiga rejeitada.
 - Safe Area, teclado e listas em iPhone pequeno/grande e Android.
@@ -58,5 +60,7 @@ O workflow `CI Mobile` executa em PR/push para `main` e sob demanda:
 - `mobile-quality` — gate `bash scripts/verify-premium.sh static` + `npm run doctor`;
 - `mobile-bundle` — `npm run export` + verificação dos bundles.
 
-Os gates usam o manifesto `dev-standards/MANIFEST.sha256` e o `FINGERPRINT`, sem caminhos
-absolutos. A branch `main` deve exigir os dois checks, PR e bloquear force push/exclusão.
+Os dois checkouts usam `submodules: recursive`, `fetch-depth: 0` e
+`token: ${{ secrets.DEV_STANDARDS_TOKEN }}` (framework privado). O gate confere a tag do submódulo
+declarada no `STACK.md`, sem caminho absoluto. A branch `main` deve exigir os dois checks, PR e
+bloquear force push/exclusão.

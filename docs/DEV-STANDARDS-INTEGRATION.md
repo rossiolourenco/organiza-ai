@@ -1,13 +1,16 @@
 # Integração do dev-standards — Mobile
 
+> Mecanismo vigente: **submódulo Git na tag v2.0.0** (ADR-0002), que substitui a cópia v1 com
+> fingerprint. O histórico da v1 fica registrado na seção 8.
+
 ## 1. Origem
 
-- **Fonte canônica:** `/Users/rossiolourenco/Framework-Projetos/dev-standards`
-- **Integração:** 2026-11-20
-- **Fingerprint SHA-256 (sem `.DS_Store`):**
-  `37a59b23899aa564e9cf67e351f73c6dda7198b6dff2ffc3bc2fc2361e7fa32f`
-- **Cópia no projeto:** `dev-standards/`, idêntica à fonte canônica.
-- **Metadados:** `dev-standards/SOURCE.md` e `dev-standards/PROJECT-SCOPE.md`.
+- **Repositório do framework:** `https://github.com/rossiolourenco/dev-standards.git` (privado)
+- **Integração:** submódulo `dev-standards/` na tag **v2.0.0** (ADR-0002)
+- **Commit fixado:** `4e655cf1eddce327bf56dd7b389a746891f010c0` (tag `v2.0.0`)
+- **Versão do framework:** `dev-standards/VERSION` = `2.0.0`
+- **Registro da versão:** `STACK.md` — o gate lê a tag de lá e a compara com
+  `git -C dev-standards describe --tags --exact-match`
 
 O framework é **metodológico**: não é dependência de runtime do app Expo.
 
@@ -17,82 +20,103 @@ O framework é **metodológico**: não é dependência de runtime do app Expo.
 organiza-ai/
 ├── AGENTS.md
 ├── STACK.md
-├── opencode.json
+├── opencode.jsonc            # permissões + instructions enxuto
+├── .gitmodules               # submódulo dev-standards
 ├── .editorconfig
 ├── .github/pull_request_template.md
-├── dev-standards/            # cópia canônica + SOURCE/PROJECT-SCOPE
+├── .opencode/
+│   ├── agents/               # reviewer, security-auditor, testador
+│   ├── commands/             # /feature, /bugfix, /review, /testar, /wrap-up, ...
+│   └── skills/               # ds-* e organiza-*
+├── dev-standards/            # submódulo Git fixado na tag v2.0.0 (não editar)
 ├── docs/
-│   ├── adr/0001-adopt-dev-standards.md
+│   ├── adr/0001-adopt-dev-standards.md      # histórico (mecanismo v1)
+│   ├── adr/0002-dev-standards-v2-submodulo.md
+│   ├── DEV-STANDARDS-SCOPE.md
 │   ├── DEV-STANDARDS-INTEGRATION.md
 │   ├── DEV-STANDARDS-COMPLIANCE.md
+│   ├── PROGRESS.md
 │   ├── DEVELOPMENT-WORKFLOW.md
 │   ├── REGRESSION-PREVENTION.md
 │   ├── LOCAL-EXECUTION.md
-│   └── VALIDATION-REPORT.md
+│   └── VALIDATION-REPORT.md                 # histórico da integração 3.2
 ├── scripts/verify-premium.sh
 ├── app/
 └── src/
 ```
 
-A cópia versionada com fingerprint é reproduzível; não foi usado submódulo.
+O escopo aplicado está em `docs/DEV-STANDARDS-SCOPE.md` (antes era `dev-standards/PROJECT-SCOPE.md`,
+editado dentro da cópia v1).
 
 ## 3. Configuração do OpenCode
 
-- `AGENTS.md` na raiz é descoberto automaticamente. Ele preserva a instrução específica do Expo SDK 54
-  e adiciona as regras do dev-standards.
-- `opencode.json` declara `instructions`:
-  `STACK.md`, `AI-GUIDELINES.md`, general principles, TypeScript, REST, security, mobile
-  architecture, testing, ADR template, commits e git workflow.
-- Não há dependência de runtime adicionada.
+- `AGENTS.md` na raiz é descoberto automaticamente.
+- `opencode.jsonc` declara `instructions` enxuto: `dev-standards/AI-GUIDELINES.md`,
+  `dev-standards/04-security/security-core.md` e `STACK.md`.
+- O restante do framework entra **sob demanda** pelas skills `ds-*` e `organiza-*`, o que mantém o
+  contexto enxuto.
+- O arquivo é específico deste repositório; não altera a configuração global.
+- Permissões relevantes: leitura ampla exceto `.env`/chaves; shell pergunta por padrão, com negação
+  de `git push`, `eas build/submit`, `rm -rf`, `sudo` e afins; edição de `AGENTS.md`,
+  `opencode.json*`, `.github/*`, `.opencode/*`, `dev-standards/*`, `*migrations/*` e `*lock*` exige
+  confirmação.
 
 ### Evidência de carregamento
 
-Uma nova sessão `opencode run` iniciada em `/Users/rossiolourenco/ProjetosFaama/organiza-ai`
-respondeu:
-
-```text
-MOBILE_STACK_OK
-```
-
-A pergunta era se o `AGENTS.md` e o `STACK.md` do Organiza Aí Mobile estavam carregados. A resposta
-confirma o carregamento efetivo.
+Nesta sessão (F0-T01) o OpenCode injetou automaticamente `AGENTS.md`, `STACK.md`,
+`dev-standards/AI-GUIDELINES.md` e `dev-standards/04-security/security-core.md`, confirmando o
+`instructions` do `opencode.jsonc`.
 
 ## 4. Escopo
 
-`PROJECT-SCOPE.md` marca o que se aplica. Os arquivos de Java/Spring/banco não são carregados no
-Mobile; a API é consumida por contrato REST.
+Ver `docs/DEV-STANDARDS-SCOPE.md`. Os arquivos de linguagens/banco não usados permanecem no
+submódulo (reprodutibilidade) e não são carregados.
 
 ## 5. Atualização
 
 ```bash
-diff -rq --exclude=.DS_Store \
-  /Users/rossiolourenco/Framework-Projetos/dev-standards \
-  /Users/rossiolourenco/ProjetosFaama/organiza-ai/dev-standards
+# 1. sincronizar o submódulo
+git submodule update --init --recursive
+
+# 2. conferir a tag fixada
+git -C dev-standards describe --tags --exact-match   # deve casar com o STACK.md
+
+# 3. rodar o gate
+bash scripts/verify-premium.sh
 ```
 
-Atualize `SOURCE.md`/fingerprint após a atualização e rode `npm run verify`.
+Para subir de versão: mudar o submódulo para a nova tag, atualizar a tag registrada no `STACK.md`
+e revisar este documento/`DEV-STANDARDS-SCOPE.md`. **Não edite arquivos dentro de `dev-standards/`**;
+adaptações vão em `STACK.md`, `AGENTS.md`, ADRs ou `docs/`.
 
 ## 6. Limitações
 
-- O framework não tem tag semântica; o fingerprint é a referência.
-- A cópia é manual; exige revisão de diff.
+- Clonar o repositório exige `--recurse-submodules` (ou `git submodule update --init` depois).
+- O repositório do framework é privado: o CI precisa do secret `DEV_STANDARDS_TOKEN`.
+- O workflow atualizado (`submodules: recursive`, `fetch-depth: 0`, `token`) ainda **não foi
+  executado** no GitHub Actions — a validação desta tarefa foi local.
 - A integração não altera o comportamento do app.
 
-## 7. Consolidação
-
-- Commit: `8e2d0ec`
-- Branch: `chore/dev-standards-3.2`
-- PR: https://github.com/rossiolourenco/organiza-ai/pull/1
-- Merge/publicação em loja: não executados; aguardando revisão.
-
-## 8. CI/CD
+## 7. CI/CD
 
 - Workflow: `.github/workflows/ci.yml` (`CI Mobile`).
 - Triggers: PR para `main`, push em `main` e `workflow_dispatch`.
 - Jobs: `mobile-quality`, `mobile-bundle`.
 - Permissões: `contents: read`; checkout com `persist-credentials: false`.
 - Actions fixadas por SHA: `actions/checkout`, `actions/setup-node`.
+- **Checkout do submódulo:** os dois jobs usam `submodules: recursive`, `fetch-depth: 0` (o padrão
+  `1` faz clone raso e não traz as tags) e `token: ${{ secrets.DEV_STANDARDS_TOKEN }}` (framework
+  privado).
 - `mobile-quality`: Node 22, `npm ci`, gate `static` (typecheck/lint/Jest) e Expo Doctor.
 - `mobile-bundle`: Node 22, `npm ci`, `npm run export` e verificação dos bundles Web/iOS/Android.
 - Sem EAS/credenciais de loja no CI.
 - Checks obrigatórios planejados para `main`: `mobile-quality`, `mobile-bundle`.
+
+## 8. Histórico — integração v1 (substituída pelo ADR-0002)
+
+- A v1 foi instalada como cópia em `dev-standards/`, com `SOURCE.md`, `PROJECT-SCOPE.md`,
+  `FINGERPRINT` e `MANIFEST.sha256`, validada por `sha256sum -c` e por `diff` contra
+  `/Users/rossiolourenco/Framework-Projetos/dev-standards`.
+- Esses arquivos de controle e o caminho absoluto `CANON` foram removidos do gate na F0-T01.
+- A integração v1 foi consolidada no commit `8e2d0ec` (branch `chore/dev-standards-3.2`, PR #1); o
+  histórico completo está em `docs/VALIDATION-REPORT.md`.

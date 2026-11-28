@@ -3,7 +3,6 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-CANON="/Users/rossiolourenco/Framework-Projetos/dev-standards"
 MODE="${1:-full}"
 MODE="${MODE#--}"
 
@@ -19,14 +18,27 @@ echo "== Organiza Aí Mobile — premium gate ($MODE) =="
 echo "commit: $(git rev-parse --short HEAD 2>/dev/null || echo 'sem git')"
 echo "branch: $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'sem git')"
 
-# Framework: arquivos essenciais, manifesto e fingerprint portáveis.
-[ -f dev-standards/AI-GUIDELINES.md ] || fail "dev-standards/AI-GUIDELINES.md ausente"
-[ -f dev-standards/MANIFEST.sha256 ] || fail "dev-standards/MANIFEST.sha256 ausente"
-[ -f dev-standards/FINGERPRINT ] || fail "dev-standards/FINGERPRINT ausente"
+# Framework: submódulo Git fixado na tag registrada no STACK.md (ADR-0002).
+[ -f dev-standards/AI-GUIDELINES.md ] || fail "submódulo dev-standards não inicializado (git submodule update --init)"
 [ -f STACK.md ] || fail "STACK.md ausente"
 [ -f AGENTS.md ] || fail "AGENTS.md ausente"
-[ -f opencode.json ] || fail "opencode.json ausente"
-node -e "JSON.parse(require('fs').readFileSync('opencode.json','utf8'))" || fail "opencode.json inválido"
+[ -f opencode.jsonc ] || fail "opencode.jsonc ausente"
+node - <<'JS' || fail "opencode.jsonc inválido"
+const fs = require('fs');
+let texto = fs.readFileSync('opencode.jsonc', 'utf8');
+texto = texto.replace(/^\s*\/\/.*$/gm, '').replace(/,\s*([}\]])/g, '$1');
+JSON.parse(texto);
+JS
+
+git config -f .gitmodules --get submodule.dev-standards.url >/dev/null 2>&1 \
+  || fail "dev-standards ausente do .gitmodules"
+TAG_DECLARADA="$(grep -oE 'dev-standards \*\*v[0-9]+\.[0-9]+\.[0-9]+\*\*' STACK.md \
+  | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+[ -n "$TAG_DECLARADA" ] || fail "tag do dev-standards não declarada no STACK.md"
+TAG_ATUAL="$(git -C dev-standards describe --tags --exact-match 2>/dev/null || true)"
+[ "$TAG_ATUAL" = "$TAG_DECLARADA" ] \
+  || fail "dev-standards em '${TAG_ATUAL:-sem tag exata}', esperado '$TAG_DECLARADA' (ADR-0002)"
+ok "dev-standards é submódulo na tag $TAG_DECLARADA"
 
 # Versão única e rastreável do release.
 [ -f VERSION ] || fail "VERSION ausente"
@@ -46,25 +58,6 @@ RELEASE_VERSION="$RELEASE_VERSION" BASE_VERSION="$BASE_VERSION" node -e "
   }
 " || fail "versão do Mobile divergente de VERSION"
 ok "versão de release consistente ($RELEASE_VERSION, app $BASE_VERSION)"
-
-EXPECTED="$(tr -d '[:space:]' < dev-standards/FINGERPRINT)"
-if command -v sha256sum >/dev/null 2>&1; then
-  ACTUAL="$(sha256sum dev-standards/MANIFEST.sha256 | awk '{print $1}')"
-  [ "$ACTUAL" = "$EXPECTED" ] || fail "fingerprint do manifesto divergente"
-  (cd dev-standards && sha256sum -c MANIFEST.sha256 >/dev/null) || fail "manifesto do dev-standards inválido"
-else
-  ACTUAL="$(shasum -a 256 dev-standards/MANIFEST.sha256 | awk '{print $1}')"
-  [ "$ACTUAL" = "$EXPECTED" ] || fail "fingerprint do manifesto divergente"
-  (cd dev-standards && shasum -a 256 -c MANIFEST.sha256 >/dev/null) || fail "manifesto do dev-standards inválido"
-fi
-ok "dev-standards íntegro pelo manifesto/fingerprint"
-
-if [ -d "$CANON" ]; then
-  diff -rq --exclude=.DS_Store --exclude=SOURCE.md --exclude=PROJECT-SCOPE.md \
-    --exclude=MANIFEST.sha256 --exclude=FINGERPRINT "$CANON" dev-standards >/dev/null \
-    || fail "dev-standards divergente da fonte canônica"
-  ok "dev-standards idêntico à fonte canônica"
-fi
 
 # Rotas e componentes Premium.
 [ -f src/features/profile/SecurityScreen.tsx ] || fail "SecurityScreen ausente"

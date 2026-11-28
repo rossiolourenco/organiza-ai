@@ -2,6 +2,9 @@
 
 Data: 2026-11-20.
 
+> Documento histórico da integração v1. O mecanismo vigente é o submódulo `dev-standards/` na tag
+> v2.0.0 (ADR-0002; `docs/DEV-STANDARDS-INTEGRATION.md`).
+
 ## 1. Estado inicial
 
 - Repositório: `/Users/rossiolourenco/ProjetosFaama/organiza-ai`

@@ -2,7 +2,7 @@
 
 ## 1. Antes de implementar
 
-1. Ler `AGENTS.md`, `STACK.md` e `dev-standards/PROJECT-SCOPE.md`.
+1. Ler `AGENTS.md`, `STACK.md` e `docs/DEV-STANDARDS-SCOPE.md`.
 2. Detectar a stack existente: Expo SDK 54, RN 0.81.5, TypeScript 5.9, Expo Router.
 3. Para feature nova, percorrer `dev-standards/00-bootstrap/discovery-checklist.md`.
 4. Preservar as cinco abas, o Design System e a API oficial HTTPS.
@@ -71,7 +71,7 @@ PR pequeno, checklist do template, testes verdes e revisão.
 ## 8. Release
 
 - `npm run verify` e `npm run export`.
-- Incrementar versão SemVer (atual 3.2.0).
+- Incrementar versão SemVer (versão atual em `VERSION`).
 - Gerar build assinado (EAS/APK/AAB/IPA) somente após autorização.
 - Testar em aparelho físico; validar login sem IP, dashboard, 5 abas, perfil e segurança.
 - Não publicar em loja sem autorização.
