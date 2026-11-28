@@ -1,6 +1,7 @@
 # ADR 0001: Adotar o dev-standards como padrão obrigatório
 
-- **Status:** Aceito
+- **Status:** Aceito — mecanismo de integração substituído pelo ADR-0002 (submódulo v2.0.0); as
+  demais decisões continuam valendo
 - **Data:** 2026-11-20
 - **Decisores:** usuário e equipe Organiza Aí
 
@@ -40,5 +41,6 @@ O framework é metodológico: não vira dependência de runtime do app.
 ## Referências
 
 - `dev-standards/AI-GUIDELINES.md`
-- `dev-standards/SOURCE.md`
+- `dev-standards/SOURCE.md` (v1; removido na v2 — ADR-0002)
 - `docs/DEV-STANDARDS-INTEGRATION.md`
+- `docs/adr/0002-dev-standards-v2-submodulo.md`

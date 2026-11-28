@@ -1,27 +1,28 @@
 # Progresso — Organiza Aí Mobile
 
-_Última atualização: 2026-11-24_
+_Última atualização: 2026-11-28_
 
 > Modelo: `dev-standards/00-bootstrap/progress-template.md`. Lido no início de toda sessão e atualizado no fim
 > (`/wrap-up`). Backlog: `../organiza-ai-web/docs/financas/ROADMAP-4.0.md`.
 
 ## Estado atual
 - Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças especificado (PRD, regras, modelo, ADRs); nenhum código financeiro ainda.
-- Funcionando: módulo Tarefas completo.
-- Incompleto: dev-standards ainda na v1 (cópia com fingerprint) — F0-T01 pendente.
+- Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados (F0-T01 mobile validada localmente).
+- Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação.
 
 ## Em andamento
-- [ ] Nenhuma — próximo passo concreto: publicar o 3.3.1 e iniciar a F0-T01.
+- [ ] Nenhuma — próximo passo concreto: revisar o diff da F0-T01, commitar/abrir PR e acompanhar a primeira execução do `CI Mobile`.
 
 ## Próximas tarefas
-1. Publicar o 3.3.1 nas lojas (pré-requisito).
-2. F0-T01 — migrar o dev-standards para v2.0.0 (submódulo) e instalar estes arquivos.
+1. Commit/PR da F0-T01-mobile e primeira execução do CI (secret `DEV_STANDARDS_TOKEN` já criado no repositório).
+2. Publicar o 3.3.1 nas lojas (pré-requisito).
 3. Upgrade do Expo SDK (P0 do 3.4, advisories) antes da F0-T04.
 4. F0-T04-mobile — seletor de módulo (depois da F0-T03 na API).
 
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-11-28 | F0-T01 mobile: gate confere a tag do submódulo, `opencode.jsonc` substitui `opencode.json` e o CI faz checkout recursivo (validado localmente) | ADR-0002 (mobile) |
 | 2026-11-24 | Finanças na stack existente, monólito modular, lançamento 4.0 com feature flag | ADR-0002 (web) |
 | 2026-11-24 | Nomes em português | ADR-0004 (web) |
 | 2026-11-24 | Espaço financeiro (`espaco_id`) | ADR-0005 (web) |
@@ -35,6 +36,11 @@ _Última atualização: 2026-11-24_
 - Usuário do PostgreSQL de produção sem privilégio de dono/sem BYPASSRLS antes de ligar Finanças (ADR-0006).
 - Política de privacidade e termos precisam mencionar dados financeiros antes do 4.0.
 - ID do modelo DeepSeek no `opencode.jsonc`.
+- O `CI Mobile` com o novo checkout (`submodules: recursive`, `fetch-depth: 0`, token) ainda não foi executado; a validação da F0-T01 foi local.
+- Atualização do `ROADMAP-4.0.md` e do status da spec no `organiza-ai-web` fica a cargo do responsável (repositório não editado nesta tarefa).
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
+- F0-T01-mobile: `npm run verify` full verde em 2026-11-28 (13 suítes, 59 testes; export Web/iOS/Android). Sem commit/push.
+- Primeira execução do `CI Mobile` pendente; o secret `DEV_STANDARDS_TOKEN` já existe no repositório.
+- O `../organiza-ai-web` não foi editado nesta tarefa.
