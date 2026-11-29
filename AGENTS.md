@@ -67,3 +67,19 @@ mudança de comportamento. **Na dúvida, trate como risco.** O gate, os testes e
 - Atualize `docs/`, `STACK.md` e o relatório de conformidade quando a decisão mudar.
 - Framework: submódulo `dev-standards/` na tag registrada no `STACK.md`; nunca editar arquivos dentro dele.
 - Gate local: `npm run verify`.
+
+## Modo autônomo (`../organiza-ai-web/scripts/auto-fase.sh`)
+
+Vale **somente** quando o agente é o `autonomo`, chamado pelo script do repositório web
+(`../organiza-ai-web/docs/financas/AUTOMACAO.md`). Neste modo, estas regras **substituem** a aprovação do plano e a
+proibição de commit (o resto da regra 4 continua):
+
+- **Spec:** a spec em `../organiza-ai-web/docs/specs/` precisa estar "Aprovada" e a parte `-api` concluída; se não, bloqueio.
+- **Decisões** do plano: a opção que menos muda o que existe e mais segue as ADRs; registre em `docs/auto/DECISOES-<fase>.md`.
+- **Plano de risco:** sem espera; no lugar, modelo de risco, `reviewer` + `security-auditor` sem achado bloqueante/alto e `npm run verify` verde (rodado pelo agente e de novo pelo script).
+- **Git:** commit local permitido na branch `feature/<ID>-mobile` criada pelo script; push, PR e merge são só do script, para `fase/<F>`.
+- **Escalonamento — pare e grave o bloqueio em `.auto/resultado.json` quando:** verify falha após 3 rodadas; revisor mantém
+  achado bloqueante/alto após 2 rodadas; contraria ADR/spec/contrato; precisa de dependência nova, `npx expo install`,
+  upgrade do Expo, EAS, segredo ou mudança em CI/gate/agente; exigiria enfraquecer teste ou mudar navegação/deep link existente;
+  a spec não cobre o que a tela precisa.
+- Continua valendo: nunca build de loja ou publicação, nunca ler `.env`, nada de cálculo financeiro no cliente.
