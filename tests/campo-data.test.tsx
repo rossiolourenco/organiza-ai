@@ -168,15 +168,60 @@ describe('CampoData', () => {
     expect(screen.getByText('Data inválida.')).toBeTruthy();
   });
 
-  it('descarta valor fora do contrato AAAA-MM-DD na escrita', () => {
+  it('valor fora do contrato AAAA-MM-DD mostra "Data inválida." e mantém o modelo', () => {
     const onChange = jest.fn();
-    const { getByLabelText } = render(
+    const { getByLabelText, getByText } = render(
       <ThemeProvider>
         <CampoData value="2026-13-01" onChange={onChange} label="Data do lançamento" />
       </ThemeProvider>,
     );
 
     expect(getByLabelText('Data do lançamento').props.value).toBe('');
+    expect(getByText('Data inválida.')).toBeTruthy();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('editar data preenchida (Backspace) mantém o texto parcial e emite null', () => {
+    render(<Host initial="2026-01-01" />);
+    expect(entrada().props.value).toBe('01/01/2026');
+
+    fireEvent.changeText(entrada(), '01/01/202');
+    expect(entrada().props.value).toBe('01/01/202');
+    expect(valorAtual()).toBe('null');
+  });
+
+  it('selecionar tudo e digitar preserva o 1º dígito da nova data', () => {
+    render(<Host initial="2026-01-01" />);
+
+    fireEvent.changeText(entrada(), '3');
+
+    expect(entrada().props.value).toBe('3');
+    expect(valorAtual()).toBe('null');
+  });
+
+  it('mudança externa de value atualiza o texto exibido', () => {
+    const onChange = jest.fn();
+    const { getByLabelText, rerender } = render(
+      <ThemeProvider>
+        <CampoData value="2026-01-01" onChange={onChange} label="Data do lançamento" />
+      </ThemeProvider>,
+    );
+    expect(getByLabelText('Data do lançamento').props.value).toBe('01/01/2026');
+
+    rerender(
+      <ThemeProvider>
+        <CampoData value="2026-12-31" onChange={onChange} label="Data do lançamento" />
+      </ThemeProvider>,
+    );
+    expect(getByLabelText('Data do lançamento').props.value).toBe('31/12/2026');
+  });
+
+  it('rejeita colagem/entrada com mais de 8 dígitos sem truncar', () => {
+    render(<Host initial="2026-01-01" />);
+
+    fireEvent.changeText(entrada(), '010220269999');
+    expect(entrada().props.value).toBe('01/01/2026');
+    expect(valorAtual()).toBe('2026-01-01');
+    expect(screen.getByText('Data inválida.')).toBeTruthy();
   });
 });

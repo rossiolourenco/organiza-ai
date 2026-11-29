@@ -88,3 +88,43 @@ test('Problem Details: 400 sem errors[] deixa campos indefinido e mantém messag
   expect(erro.code).toBeUndefined();
   expect(erro.campos).toBeUndefined();
 });
+test('5xx não expõe message/detail/errors do servidor (texto genérico)', async () => {
+  fetchMock.mockResolvedValueOnce({
+    ok: false, status: 500,
+    json: async () => ({
+      message: 'NullPointerException em LancamentoService',
+      detail: 'SQLState 23505 na tabela lancamentos',
+      code: 'ERRO_INTERNO',
+      errors: [{ campo: 'segredo', mensagem: 'stack trace' }],
+    }),
+  });
+  const erro = await request('https://api.example.org', '/tarefas').catch(e => e) as ApiError;
+  expect(erro.message).toBe('Não foi possível realizar a operação (HTTP 500).');
+  expect(erro.message).not.toContain('NullPointer');
+  expect(erro.message).not.toContain('SQL');
+  expect(erro.code).toBeUndefined();
+  expect(erro.campos).toBeUndefined();
+});
+test('4xx sanitiza e limita message (bidi/controles e 300 caracteres)', async () => {
+  fetchMock.mockResolvedValueOnce({
+    ok: false, status: 400,
+    json: async () => ({ message: '\u202EConfira\u0007  o\n valor\u202C' }),
+  });
+  const bidi = await request('https://api.example.org', '/tarefas').catch(e => e) as ApiError;
+  expect(bidi.message).toBe('Confira o valor');
+
+  fetchMock.mockResolvedValueOnce({
+    ok: false, status: 400,
+    json: async () => ({ message: 'a'.repeat(400) }),
+  });
+  const longa = await request('https://api.example.org', '/tarefas').catch(e => e) as ApiError;
+  expect(longa.message.length).toBe(300);
+});
+test('4xx com message vazio cai no fallback genérico', async () => {
+  fetchMock.mockResolvedValueOnce({
+    ok: false, status: 400,
+    json: async () => ({ message: '   ' }),
+  });
+  const erro = await request('https://api.example.org', '/tarefas').catch(e => e) as ApiError;
+  expect(erro.message).toBe('Não foi possível realizar a operação (HTTP 400).');
+});

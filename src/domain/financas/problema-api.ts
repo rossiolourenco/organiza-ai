@@ -1,22 +1,6 @@
-/**
- * Problem Details (RFC 9457) como a API responde (ADR-0007): `message` é mantido para compatibilidade,
- * `code` é estável e `errors[]` traz a validação por campo.
- */
+import { lerCampos, lerCode, limparTexto, ProblemaApi } from '../../services/problem-details';
 
-export interface ProblemaApi {
-  type?: string;
-  title?: string;
-  status?: number;
-  detail?: string;
-  message?: string;
-  code?: string;
-  errors?: ErroCampoApi[];
-}
-
-export interface ErroCampoApi {
-  campo: string;
-  mensagem: string;
-}
+export type { ErroCampoApi, ProblemaApi } from '../../services/problem-details';
 
 /** Texto e campos que o formulário consegue exibir, sem detalhe técnico do servidor. */
 export interface ErroDeFormulario {
@@ -43,14 +27,7 @@ const MENSAGENS_POR_CODIGO = new Map<string, string>([
   ['NAO_AUTENTICADO', 'Sua sessão expirou. Entre novamente para continuar.'],
 ]);
 
-const CHAVES_PROIBIDAS = new Set(['__proto__', 'constructor', 'prototype']);
 const MENSAGEM_GENERICA = 'Não foi possível concluir a ação. Tente novamente.';
-const MAX_CAMPOS = 50;
-const MAX_CARACTERES = 300;
-
-// C0/C1, separadores de linha e controles bidirecionais (spoofing visual no formulário).
-const CARACTERES_INVISIVEIS =
-  /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
 
 /**
  * Converte um erro de transporte no que o formulário precisa: uma mensagem pt-BR e as mensagens por campo.
@@ -88,47 +65,6 @@ function criarCampos(): Record<string, string> {
 function lerCorpo(corpo: unknown): ProblemaApi | null {
   if (typeof corpo !== 'object' || corpo === null) return null;
   return corpo as ProblemaApi;
-}
-
-/**
- * Código estável do Problem Details, apenas para 4xx, higienizado (controles/bidi) e sem chave de protótipo.
- * Devolve `undefined` quando ausente/inválido. Usado pelo `traduzirErroApi` e pelo `request()` (transporte).
- */
-export function lerCode(corpo: unknown): string | undefined {
-  if (typeof corpo !== 'object' || corpo === null) return undefined;
-  const codigo = (corpo as ProblemaApi).code;
-  if (typeof codigo !== 'string') return undefined;
-  const limpo = limparTexto(codigo);
-  if (!limpo || CHAVES_PROIBIDAS.has(limpo)) return undefined;
-  return limpo;
-}
-
-/** Mapeia `errors[]` bem formado para `campos` (protótipo nulo, até 50 campos e 300 caracteres). */
-export function lerCampos(erros: unknown): Record<string, string> {
-  const campos = criarCampos();
-  if (!Array.isArray(erros)) return campos;
-
-  let aceitos = 0;
-  for (const item of erros) {
-    if (aceitos >= MAX_CAMPOS) break;
-    if (typeof item !== 'object' || item === null) continue;
-
-    const { campo, mensagem } = item as ErroCampoApi;
-    if (typeof campo !== 'string' || typeof mensagem !== 'string') continue;
-
-    const chave = campo.trim();
-    const texto = limparTexto(mensagem);
-    if (!chave || !texto || CHAVES_PROIBIDAS.has(chave)) continue;
-    campos[chave] = texto;
-    aceitos += 1;
-  }
-  return campos;
-}
-
-/** Remove caracteres de controle/bidi, normaliza espaços e limita o texto ao que o formulário exibe. */
-function limparTexto(valor: unknown): string {
-  if (typeof valor !== 'string') return '';
-  return valor.replace(CARACTERES_INVISIVEIS, '').replace(/\s+/g, ' ').trim().slice(0, MAX_CARACTERES);
 }
 
 function mensagemPorStatus(status: number): string {

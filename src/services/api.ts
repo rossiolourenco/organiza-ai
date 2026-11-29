@@ -1,5 +1,5 @@
 import { Category, FocoSession, Habit, HabitInput, Planejamento, PlanejamentoItem, Session, Task, TaskInput } from '../types/models';
-import { lerCampos, lerCode } from '../domain/financas/problema-api';
+import { lerCampos, lerCode, limparTexto } from './problem-details';
 
 export class ApiError extends Error {
   constructor(
@@ -34,10 +34,11 @@ export async function request<T>(server: string, path: string, options: RequestI
       let campos: Record<string, string> | undefined;
       try {
         const body = await response.json();
-        if (typeof body.message === 'string') message = body.message;
-        // Problem Details (ADR-0007): code/errors[] só são lidos em 4xx de verdade, com a mesma sanitização/limites
-        // do `traduzirErroApi`. 5xx/rede/1xx-2xx-3xx nunca populam code/campos.
+        // Problem Details (ADR-0007): message/code/errors[] só são lidos em 4xx de verdade, sanitizados/limitados.
+        // 5xx/rede/1xx-2xx-3xx nunca expõem o corpo (message genérica); `detail` nunca é lido.
         if (response.status >= 400 && response.status < 500) {
+          const mensagem = limparTexto(typeof body === 'object' && body !== null ? (body as { message?: unknown }).message : undefined);
+          if (mensagem) message = mensagem;
           code = lerCode(body);
           const lidos = lerCampos(typeof body === 'object' && body !== null ? (body as { errors?: unknown }).errors : undefined);
           if (Object.keys(lidos).length > 0) campos = lidos;

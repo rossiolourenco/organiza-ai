@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, TextInput, TextInputSelectionChangeEvent, View } from 'react-native';
 import { formatarCentavos, lerCentavos, normalizarMoeda } from '../../domain/financas/dinheiro';
 import { tokens, useTheme } from '../../theme/ThemeProvider';
 
@@ -26,7 +26,7 @@ interface CampoDinheiroProps {
 }
 
 function textoDoValor(value: number | null | undefined, moeda: string): string {
-  if (typeof value === 'number' && Number.isInteger(value) && Number.isSafeInteger(value)) {
+  if (typeof value === 'number' && Number.isInteger(value) && Number.isSafeInteger(value) && value >= 0) {
     try {
       return formatarCentavos(value, moeda);
     } catch {
@@ -37,8 +37,36 @@ function textoDoValor(value: number | null | undefined, moeda: string): string {
 }
 
 function valorInvalido(value: number | null | undefined): boolean {
+  // RC-03: o campo coleta valor >= 0; negativos são apenas exibição via `formatarCentavos`.
   return value !== null && value !== undefined
-    && !(typeof value === 'number' && Number.isInteger(value) && Number.isSafeInteger(value));
+    && !(typeof value === 'number' && Number.isInteger(value) && Number.isSafeInteger(value) && value >= 0);
+}
+
+/** Reconstrói o texto inserido substituindo a seleção `[start, end)` em `prev`, para distinguir digitar de colar. */
+function textoInserido(prev: string, sel: { start: number; end: number }, next: string): string {
+  const antes = prev.slice(0, sel.start);
+  const depois = prev.slice(sel.end);
+  if (next.startsWith(antes) && next.endsWith(depois) && next.length >= antes.length + depois.length) {
+    return next.slice(antes.length, next.length - depois.length);
+  }
+  return next;
+}
+
+/** Devolve o caractere inserido quando `next` é `prev` com exatamente um caractere a mais; caso contrário, `null`. */
+function caractereInserido(prev: string, next: string): string | null {
+  if (next.length !== prev.length + 1) return null;
+  let i = 0;
+  while (i < prev.length && prev[i] === next[i]) i += 1;
+  if (next.slice(i + 1) !== prev.slice(i)) return null;
+  return next[i];
+}
+
+/** `true` quando `next` é `prev` com exatamente um caractere removido (backspace/delete de 1 char). */
+function removeUmCaractere(prev: string, next: string): boolean {
+  if (next.length !== prev.length - 1) return false;
+  let i = 0;
+  while (i < next.length && prev[i] === next[i]) i += 1;
+  return prev.slice(i + 1) === next.slice(i);
 }
 
 /**
@@ -46,6 +74,10 @@ function valorInvalido(value: number | null | undefined): boolean {
  *
  * O valor do formulário é **inteiro de centavos** (`number`) ou `null` quando vazio, igual ao contrato JSON da API
  * (`valorCentavos + moeda`, ADR-0003). O cliente só coleta e exibe: nenhum arredondamento acontece aqui (ADR-0009).
+ *
+ * Digitar × colar (RN não tem `onPaste`): um dígito digitado — inclusive sobre seleção total/substituição — entra em
+ * centavos; `lerCentavos` só é usado em colagem real (inserção de múltiplos caracteres/símbolo/separador). A
+ * ambiguidade residual (colar um único dígito) é resolvida como digitação (centavos), documentada em D50.
  */
 export function CampoDinheiro({
   value, onChange, label = 'Valor', moeda = 'BRL', erro = null, invalido = false,
@@ -55,6 +87,7 @@ export function CampoDinheiro({
   const moedaEfetiva = normalizarMoeda(moeda);
   const [texto, setTexto] = useState<string>(() => textoDoValor(value, moedaEfetiva));
   const [erroInterno, setErroInterno] = useState<string | null>(() => (valorInvalido(value) ? 'Valor inválido.' : null));
+  const selecao = useRef({ start: 0, end: 0 });
 
   // writeValue: rederiva a exibição quando o valor/moeda mudam de fora (ex.: reset do formulário).
   useEffect(() => {
@@ -67,34 +100,69 @@ export function CampoDinheiro({
   const campoInvalido = invalido || mostrarErro;
 
   function aplicar(novo: number | null) {
-    setTexto(novo === null ? '' : textoDoValor(novo, moedaEfetiva));
+    const novoTexto = novo === null ? '' : textoDoValor(novo, moedaEfetiva);
+    setTexto(novoTexto);
     setErroInterno(null);
+    selecao.current = { start: novoTexto.length, end: novoTexto.length };
     onChange(novo);
   }
 
   function aoDigitar(proximo: string) {
     if (!proximo) { aplicar(null); return; }
+    const prev = texto;
+    const sel = {
+      start: Math.max(0, Math.min(selecao.current.start, prev.length)),
+      end: Math.max(0, Math.min(selecao.current.end, prev.length)),
+    };
+    const tinhaSelecao = sel.end > sel.start;
 
-    const digitado = proximo === `${texto}${proximo.slice(texto.length)}`
-      && proximo.length === texto.length + 1
-      && /\d/.test(proximo[proximo.length - 1]);
-    const apagado = proximo === texto.slice(0, -1) && proximo.length === texto.length - 1;
+    // Classifica a mudança: um único dígito digitado (ou seleção substituída por 1 dígito) = digitação;
+    // backspace/apagar = digitação; separador digitado = ignorado; o resto é colagem.
+    let acao: 'digito' | 'separador' | 'apagar' | 'colar';
+    if (tinhaSelecao) {
+      const inserido = textoInserido(prev, sel, proximo);
+      if (inserido.length === 0) acao = 'apagar';
+      else if (inserido.length === 1 && /^\d$/.test(inserido)) acao = 'digito';
+      else if (inserido.length === 1) acao = 'separador';
+      else acao = 'colar';
+    } else {
+      const inserido = caractereInserido(prev, proximo);
+      if (inserido !== null) acao = /^\d$/.test(inserido) ? 'digito' : 'separador';
+      else if (removeUmCaractere(prev, proximo)) acao = 'apagar';
+      else acao = 'colar';
+    }
 
-    if (digitado || apagado) {
+    if (acao === 'digito' || acao === 'apagar') {
       const digitos = proximo.replace(/\D/g, '');
       if (!digitos) { aplicar(null); return; }
       const semZeros = digitos.replace(/^0+(?=\d)/, '');
-      if (semZeros.length > MAX_DIGITOS) { setTexto(texto); return; }
+      if (semZeros.length > MAX_DIGITOS) { setTexto(prev); return; }
       const centavos = Number(semZeros);
-      if (!Number.isSafeInteger(centavos)) { setTexto(texto); return; }
+      if (!Number.isSafeInteger(centavos)) { setTexto(prev); return; }
       aplicar(centavos);
       return;
     }
 
-    // Colagem: interpreta o texto como um valor (diferente de digitar, que entra em centavos).
+    if (acao === 'separador') {
+      // Separador/símbolo digitado (ex.: vírgula/ponto do `decimal-pad`): ignora sem alterar o valor.
+      setTexto(prev);
+      selecao.current = { start: prev.length, end: prev.length };
+      return;
+    }
+
+    // Colagem: interpreta o texto completo (símbolo/separador incluídos) como um valor.
     const centavos = lerCentavos(proximo, moedaEfetiva);
-    if (centavos === null || String(centavos).length > MAX_DIGITOS) { setTexto(texto); return; }
+    if (centavos === null || String(centavos).length > MAX_DIGITOS) {
+      setTexto(prev);
+      selecao.current = { start: prev.length, end: prev.length };
+      return;
+    }
     aplicar(centavos);
+  }
+
+  function aoSelecionar(evento: TextInputSelectionChangeEvent) {
+    const { start, end } = evento.nativeEvent.selection;
+    selecao.current = { start, end };
   }
 
   function aoSair() {
@@ -117,10 +185,11 @@ export function CampoDinheiro({
           accessibilityState={{ disabled: desabilitado }}
           value={texto}
           onChangeText={aoDigitar}
+          onSelectionChange={aoSelecionar}
           onBlur={aoSair}
           onSubmitEditing={aoConfirmar}
           editable={!desabilitado}
-          keyboardType="number-pad"
+          keyboardType="decimal-pad"
           placeholderTextColor={colors.muted}
           testID={testID}
           style={[styles.texto, { color: colors.text }]}

@@ -264,3 +264,88 @@
   presumir sucesso; AI-GUIDELINES §3: "se não for possível rodar algum comando, dizer isso").
 - **Motivo:** não enfraquecer teste nem fingir gate verde; o orquestrador roda o gate e o commit (ou concede `shell`).
 
+---
+
+## Correções da rodada 1 (revisão/auditoria) — F0-T08-mobile
+
+### D50 — Digitar × colar no `CampoDinheiro` com rastreio de seleção (achado alto)
+
+- **Contexto:** digitar sobre seleção total era tratado como colagem (o 1º caractere virava `100×`: `1234` digitado
+  sobre `R$ 1.234,56` produzia `R$ 1.002,34`).
+- **Escolha:** `onSelectionChange` + ref da seleção; o texto inserido substituindo a seleção é reconstruído e um
+  **único dígito** digitado (inclusive sobre seleção total/substituição) entra em centavos, igual à digitação comum.
+  `lerCentavos` fica só para colagem real (inserção de múltiplos caracteres/símbolo/separador). Backspace/delete com
+  cursor colapsado e seleção apagada também recalculam centavos dos dígitos restantes.
+- **Ambiguidade residual (aceita):** colar um único dígito é indistinguível de digitar e é tratado como digitação
+  (centavos), não como reais. Documentada, não corrigida (paridade com o comportamento "caixa").
+- **Motivo:** corrigir o bug de 100× sem regredir a colagem de dígitos puros (`1234` colado → `123400`, RC-04).
+
+### D51 — `CampoData` com ref `valorEmitido` (achado alto)
+
+- **Contexto:** editar uma data preenchida (Backspace) emitia `null`, o pai atualizava `value=null` e o efeito
+  `[value]` apagava o texto parcial — o usuário perdia a data e o "Data inválida." nunca aparecia.
+- **Escolha:** ref `valorEmitido` + helper `emitir(valor)`; o efeito de sincronização ignora quando
+  `Object.is(value, valorEmitido.current)`. Mudança **externa** de `value` continua sincronizando texto/erro.
+  Além disso, `value` fora do contrato (`2026-13-01`) agora mostra "Data inválida." (spec §5), não vazio silencioso.
+- **Motivo:** preservar a edição local sem perder o texto, mantendo o contrato "o modelo do pai não é alterado".
+
+### D52 — `request()` usa `message` só em 4xx (achado médio)
+
+- **Contexto:** `body.message` virava `ApiError.message` para qualquer `!ok`, expondo texto de 5xx/3xx.
+- **Escolha:** `message` é lido **somente em 4xx**, passando por `limparTexto` (sanitização + limite 300) e ignorando
+  vazio; 5xx/3xx/rede/corpo inválido → texto genérico. Mensagens fixas 401/403/404 e o `message` de 4xx
+  (compatibilidade de Tarefas) permanecem.
+- **Motivo:** `detail`/`message`/`errors[]` de 5xx nunca chegam à UI (RF-11, `security-core.md`).
+
+### D53 — Parser genérico em `src/services/problem-details.ts` (rollback)
+
+- **Contexto:** `api.ts` (núcleo Tarefas/Auth) importava de `src/domain/financas/`, acoplando o núcleo ao módulo e
+  quebrando o rollback previsto na spec §7.
+- **Escolha:** `ProblemaApi`, `ErroCampoApi`, `limparTexto`, `lerCode` e `lerCampos` vivem em
+  `src/services/problem-details.ts`; `api.ts` importa só dele e `src/domain/financas/problema-api.ts` reexporta/consome
+  (`traduzirErroApi` continua no domínio).
+- **Motivo:** isolamento do núcleo e do rollback, sem duplicar a sanitização.
+
+### D54 — Moeda sem allowlist (paridade com o web)
+
+- **Escolha:** `normalizarMoeda`/`moedaValida` continuam decidindo pela **escala** (Intl `maximumFractionDigits === 2`),
+  sem lista fechada de moedas — exatamente como a `-web`.
+- **Motivo/risco aceito:** paridade com o web; uma moeda desconhecida de escala 2 é aceita (risco de integridade da
+  F1, mitigado pela validação do backend e pelo contrato `valorCentavos + moeda`).
+
+### D55 — `normalizeServer` morto (pendência pré-existente, não mexer)
+
+- **Escolha:** `normalizeServer` em `src/services/api.ts` permanece intocado (código morto pré-existente, ainda
+  coberto por `tests/api.test.ts`). Registrado como pendência, fora do escopo da F0-T08.
+- **Motivo:** menor mudança; limpeza pertence a outra tarefa.
+
+### D56 — `keyboardType="decimal-pad"` (skill `organiza-financas-mobile`)
+
+- **Escolha:** os dois campos usam `decimal-pad`; a máscara ignora o separador decimal digitado (vírgula/ponto), que é
+  descartado sem corromper o valor (no dinheiro, caractere único não-dígito é ignorado; na data, `mascararData` já
+  remove não-dígitos).
+- **Motivo:** atende a skill; o valor coletado continua inteiro de centavos / `AAAA-MM-DD`.
+
+### D57 — Colagem/entrada de data com mais de 8 dígitos é rejeitada
+
+- **Escolha:** `CampoData` rejeita entrada com > 8 dígitos (mantém o valor anterior e mostra "Data inválida."), em
+  vez de truncar em silêncio via `mascararData`.
+- **Motivo:** não descartar dígitos silenciosamente (mesma filosofia do teto do dinheiro, RC-04).
+
+### D58 — Sanitização da chave de `campos` e invisíveis ampliados
+
+- **Escolha:** a chave de `errors[]` também passa por `limparTexto` + limite de 64 caracteres; a lista de invisíveis
+  ganha zero-width (`\u200B-\u200F`), BOM (`\uFEFF`), soft hyphen (`\u00AD`), `\u2060` e `\u180E`.
+- **Motivo:** spoofing visual também na chave do campo; higiene uniforme.
+
+### D59 — Classificação por edição de 1 caractere no `CampoDinheiro` (correção de gate)
+
+- **Contexto:** a heurística anterior usava "texto encolheu = backspace", o que tratava **colagem de texto mais curto**
+  como backspace: `colar('abc')` sobre `R$ 5,00` emitia `null` (deveria manter `500`) e `colar('R$ 9,99')` num campo
+  `USD` emitia `999` (deveria recusar o símbolo de outra moeda).
+- **Escolha:** classificar por **edição de exatamente 1 caractere** (sem depender só do comprimento): um caractere
+  inserido (`caractereInserido`) = digitação/separador; um caractere removido (`removeUmCaractere`) = backspace; seleção
+  substituída por 1 dígito (via `onSelectionChange`) = digitação; qualquer outra mudança = **colagem**, que chama
+  `lerCentavos` com o **texto completo** (símbolo/separador incluídos), então `R$` num campo `USD` é recusado.
+- **Motivo:** colagem inválida e símbolo de outra moeda não alteram o valor; backspace e digitação continuam em centavos.
+

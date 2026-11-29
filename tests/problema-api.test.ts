@@ -189,4 +189,25 @@ describe('traduzirErroApi', () => {
     expect(Object.getPrototypeOf(resposta.campos)).toBeNull();
     expect(resposta.campos['toString']).toBe('texto seguro');
   });
+
+  it('higieniza a chave do campo (bidi/zero-width) e remove invisíveis (BOM/soft-hyphen) da mensagem', () => {
+    const resposta = traduzirErroApi(
+      erro(400, {
+        errors: [{ campo: '\u200B\u202EvalorCentavos\u202C', mensagem: '\uFEFFInforme\u200B\u00AD um valor' }],
+      }),
+    );
+
+    expect(resposta.campos['valorCentavos']).toBe('Informe um valor');
+    expect(resposta.campos['\u200B\u202EvalorCentavos\u202C']).toBeUndefined();
+  });
+
+  it('limita a chave do campo a 64 caracteres', () => {
+    const resposta = traduzirErroApi(
+      erro(400, { errors: [{ campo: 'x'.repeat(100), mensagem: 'erro' }] }),
+    );
+
+    const chave = Object.keys(resposta.campos)[0];
+    expect(chave.length).toBe(64);
+    expect(resposta.campos[chave]).toBe('erro');
+  });
 });

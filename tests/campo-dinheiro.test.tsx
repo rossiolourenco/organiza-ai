@@ -38,6 +38,12 @@ function colar(texto: string) {
   fireEvent.changeText(entrada(), texto);
 }
 
+function selecionarTudo() {
+  fireEvent(entrada(), 'selectionChange', {
+    nativeEvent: { selection: { start: 0, end: entrada().props.value.length } },
+  });
+}
+
 describe('CampoDinheiro', () => {
   it('exibe o valor recebido do formulário em pt-BR', () => {
     render(<Host initial={123456} />);
@@ -208,5 +214,59 @@ describe('CampoDinheiro', () => {
     fireEvent.changeText(entrada(), '1234567890123456');
     expect(valorAtual()).toBe('1');
     expect(entrada().props.value).toBe('R$ 0,01');
+  });
+
+  it('selecionar tudo e digitar substitui o valor em centavos (não 100×)', () => {
+    render(<Host initial={123456} />);
+    expect(entrada().props.value).toBe('R$ 1.234,56');
+
+    selecionarTudo();
+    fireEvent.changeText(entrada(), '1');
+    expect(valorAtual()).toBe('1');
+    expect(entrada().props.value).toBe('R$ 0,01');
+
+    fireEvent.changeText(entrada(), 'R$ 0,012');
+    expect(valorAtual()).toBe('12');
+
+    fireEvent.changeText(entrada(), 'R$ 0,123');
+    expect(valorAtual()).toBe('123');
+
+    fireEvent.changeText(entrada(), 'R$ 1,234');
+    expect(valorAtual()).toBe('1234');
+    expect(entrada().props.value).toBe('R$ 12,34');
+  });
+
+  it('ignora separador decimal digitado (vírgula/ponto) sem alterar o valor', () => {
+    render(<Host initial={123456} />);
+
+    fireEvent.changeText(entrada(), 'R$ 1.234,56,');
+    expect(valorAtual()).toBe('123456');
+    expect(entrada().props.value).toBe('R$ 1.234,56');
+  });
+
+  it('mostra "Valor inválido." para negativo do modelo (coleta >= 0, RC-03)', () => {
+    const onChange = jest.fn();
+    const { getByLabelText, getByText } = render(
+      <ThemeProvider>
+        <CampoDinheiro value={-500} onChange={onChange} label="Valor do lançamento" />
+      </ThemeProvider>,
+    );
+
+    expect(getByLabelText('Valor do lançamento').props.value).toBe('');
+    expect(getByText('Valor inválido.')).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('limita o 16º dígito digitado (mantém os 15 anteriores)', () => {
+    render(<Host />);
+
+    digitar('1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '1', '2', '3', '4', '5');
+    expect(valorAtual()).toBe('123456789012345');
+    expect(entrada().props.value).toBe('R$ 1.234.567.890.123,45');
+
+    // 16º dígito digitado é recusado por inteiro.
+    digitar('6');
+    expect(valorAtual()).toBe('123456789012345');
+    expect(entrada().props.value).toBe('R$ 1.234.567.890.123,45');
   });
 });

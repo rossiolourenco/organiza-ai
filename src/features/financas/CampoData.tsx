@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { dataApiValida, formatarDataApi, lerDataApi, mascararData } from '../../domain/financas/data';
 import { tokens, useTheme } from '../../theme/ThemeProvider';
@@ -20,6 +20,13 @@ interface CampoDataProps {
   testID?: string;
 }
 
+/** Exibição/erro derivados do valor do formulário. `null` = vazio; `AAAA-MM-DD` válida = data; resto = inválido. */
+function exibirValor(value: string | null): { texto: string; erro: string | null } {
+  if (value === null) return { texto: '', erro: null };
+  if (dataApiValida(value)) return { texto: formatarDataApi(value) ?? '', erro: null };
+  return { texto: '', erro: 'Data inválida.' };
+}
+
 /**
  * Campo de data de negócio (`DATE`, sem fuso).
  *
@@ -31,22 +38,37 @@ export function CampoData({
   desabilitado = false, accessibilityHint, onBlur, testID,
 }: CampoDataProps) {
   const { colors } = useTheme();
-  const [texto, setTexto] = useState<string>(() => (
-    typeof value === 'string' && dataApiValida(value) ? (formatarDataApi(value) ?? '') : ''
-  ));
-  const [erroInterno, setErroInterno] = useState<string | null>(null);
+  const inicial = exibirValor(value);
+  const [texto, setTexto] = useState<string>(inicial.texto);
+  const [erroInterno, setErroInterno] = useState<string | null>(inicial.erro);
+  // Último valor emitido pelo próprio campo: o efeito de sincronização só age em mudança externa de `value`.
+  const valorEmitido = useRef<string | null>(value);
 
-  // writeValue: exibe `AAAA-MM-DD` válida; valor fora do contrato é descartado em vez de exibido em formato ambíguo.
   useEffect(() => {
-    setTexto(typeof value === 'string' && dataApiValida(value) ? (formatarDataApi(value) ?? '') : '');
-    setErroInterno(null);
+    if (Object.is(value, valorEmitido.current)) return;
+    valorEmitido.current = value;
+    const { texto: proximo, erro: proximoErro } = exibirValor(value);
+    setTexto(proximo);
+    setErroInterno(proximoErro);
   }, [value]);
 
   const mensagemErro = erro || erroInterno;
   const mostrarErro = !!mensagemErro;
   const campoInvalido = invalido || mostrarErro;
 
+  function emitir(valor: string | null) {
+    valorEmitido.current = valor;
+    onChange(valor);
+  }
+
   function aoDigitar(proximo: string) {
+    // Entrada com mais de 8 dígitos é rejeitada (sem truncar em silêncio).
+    if (proximo.replace(/\D/g, '').length > 8) {
+      setTexto(texto);
+      setErroInterno('Data inválida.');
+      return;
+    }
+
     const digitado = proximo === `${texto}${proximo.slice(texto.length)}`
       && proximo.length === texto.length + 1
       && /\d/.test(proximo[proximo.length - 1]);
@@ -59,8 +81,8 @@ export function CampoData({
       setErroInterno(null);
       setTexto(mascarado);
       const digitos = mascarado.replace(/\D/g, '');
-      if (digitos.length !== 8) onChange(null);
-      else onChange(lerDataApi(mascarado));
+      if (digitos.length !== 8) emitir(null);
+      else emitir(lerDataApi(mascarado));
       return;
     }
 
@@ -70,7 +92,7 @@ export function CampoData({
     if (!api) { setTexto(texto); return; }
     setErroInterno(null);
     setTexto(formatarDataApi(api) ?? '');
-    onChange(api);
+    emitir(api);
   }
 
   function validar() {
@@ -78,17 +100,17 @@ export function CampoData({
     if (!digitos) {
       setErroInterno(null);
       setTexto('');
-      onChange(null);
+      emitir(null);
       return;
     }
     const api = lerDataApi(texto);
     if (api) {
       setErroInterno(null);
       setTexto(formatarDataApi(api) ?? '');
-      onChange(api);
+      emitir(api);
     } else {
       setErroInterno('Data inválida.');
-      onChange(null);
+      emitir(null);
     }
   }
 
@@ -111,7 +133,7 @@ export function CampoData({
           onBlur={aoSair}
           onSubmitEditing={aoConfirmar}
           editable={!desabilitado}
-          keyboardType="number-pad"
+          keyboardType="decimal-pad"
           maxLength={10}
           placeholder="dd/mm/aaaa"
           placeholderTextColor={colors.muted}

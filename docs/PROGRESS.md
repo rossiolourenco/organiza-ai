@@ -7,17 +7,19 @@ _Última atualização: 2026-11-29_
 
 ## Estado atual
 - Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile concluída**; **F0-T08-mobile
-  implementada** (formatação/leitura de dinheiro em centavos, data sem fuso, Problem Details e os campos `CampoDinheiro`
-  e `CampoData`) — pendente do gate e do commit (ver "Em andamento").
+  implementada e com a rodada 1 de revisão/auditoria corrigida** (formatação/leitura de dinheiro em centavos, data sem
+  fuso, Problem Details, os campos `CampoDinheiro`/`CampoData` e o parser compartilhado `problem-details.ts`) —
+  pendente do gate e do commit (ver "Em andamento").
 - Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
   módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho.
 - Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; telas
   financeiras reais (Fase 1).
 
 ## Em andamento
-- [ ] F0-T08-mobile: código e testes prontos em `src/domain/financas/` + `src/features/financas/` (`CampoDinheiro`,
-  `CampoData`) e `src/services/api.ts` (`ApiError.code/campos` em 4xx); **gate (`npm run verify`) e commit não
-  executados** neste executor (shell negado + limite de subagentes) — registrar em `.auto/resultado.json`.
+- [ ] F0-T08-mobile: código, testes e docs prontos — `src/domain/financas/` (`dinheiro`, `data`, `problema-api`),
+  `src/features/financas/` (`CampoDinheiro`, `CampoData`), `src/services/problem-details.ts` e `src/services/api.ts`
+  (`ApiError.code/campos` + `message` só em 4xx). **Gate (`npm run verify`) e commit não executados** neste executor
+  (shell negado); `.auto/resultado.json` = `concluida` com nota "gate pelo orquestrador".
 
 ## Próximas tarefas
 1. Rodar o gate da F0-T08-mobile (`npm run typecheck`, `lint`, `test -- --silent`, `npm run verify` full) e commitar
@@ -32,6 +34,8 @@ _Última atualização: 2026-11-29_
 | Data | Decisão | Registro |
 |---|---|---|
 | 2026-11-29 | F0-T08 mobile: domínio em `src/domain/financas/`; campos controlados; sem `aria-invalid` no RN (alerta + borda); colar×digitar reconstruído no `onChangeText`; `ApiError.code/campos` em 4xx; gate/commit pendentes (shell negado) | `docs/auto/DECISOES-F0.md` (D42–D49) |
+| 2026-11-29 | F0-T08 mobile (rodada 1): seleção/digitação (`onSelectionChange`), ref `valorEmitido` no `CampoData`, `message` só em 4xx, parser em `src/services/problem-details.ts`, moeda sem allowlist, `decimal-pad`, chave de campo sanitizada | `docs/auto/DECISOES-F0.md` (D50–D58) |
+| 2026-11-29 | F0-T08 mobile (gate): classificação por edição de 1 caractere no `CampoDinheiro` + `lerCentavos` com o texto completo da colagem (colagem inválida/símbolo de outra moeda não alteram o valor) | `docs/auto/DECISOES-F0.md` (D59) |
 | 2026-11-29 | F0-T04 mobile: seletor no cabeçalho via `Segmented`/`headerExtra`; guard em `/financas` redireciona para `/home`; serviço `financas.ts` com `modulos()` (timeout 5 s); preferência `organiza-modulo-ativo` | `docs/auto/DECISOES-F0.md` (D21–D29) |
 | 2026-11-29 | F0-T04 mobile (rodada 1 de revisão): leitura única por valores estáveis, corrida preferência×escolha, selecionado pela rota, acessibilidade do seletor, 401→`expire`, guard neutro | `docs/auto/DECISOES-F0.md` (D30–D39) |
 | 2026-11-28 | F0-T01 mobile: gate confere a tag do submódulo, `opencode.jsonc` substitui `opencode.json` e o CI faz checkout recursivo (validado localmente) | ADR-0002 (mobile) |
@@ -62,9 +66,11 @@ _Última atualização: 2026-11-29_
   corpo inválido (falha fechada) é coberto em `tests/modulos.test.ts` (`lerModulos`).
 - Limitação aceita: dentro de Finanças > Perfil não há seletor/"Voltar" próprios (volta pela aba Resumo) — ver D38.
 - Primeira execução do `CI Mobile` pendente; o secret `DEV_STANDARDS_TOKEN` já existe no repositório.
-- F0-T08-mobile: entregue em `src/domain/financas/` (`dinheiro`, `data`, `problema-api`) e
-  `src/features/financas/` (`CampoDinheiro`, `CampoData`), com `src/services/api.ts` populando `ApiError.code/campos`
-  em 4xx. Testes novos: `tests/{dinheiro,data,problema-api}.test.ts` + `tests/{campo-dinheiro,campo-data}.test.tsx`
-  (+ 2 casos em `tests/api.test.ts`). **Gate e commit não rodados** neste executor (shell negado); o orquestrador
-  deve rodar `npm run verify` e commitar com `Refs F0-T08`. Divergências vs web: D43–D45, D47, D48.
+- F0-T08-mobile: entregue em `src/domain/financas/` (`dinheiro`, `data`, `problema-api`), `src/features/financas/`
+  (`CampoDinheiro`, `CampoData`) e `src/services/problem-details.ts`; `src/services/api.ts` popula `ApiError.code/campos`
+  e usa `message` só em 4xx. Testes novos: `tests/{dinheiro,data,problema-api}.test.ts` +
+  `tests/{campo-dinheiro,campo-data}.test.tsx` + casos em `tests/api.test.ts`. Rodada 1 corrigida (D50–D58).
+  **Gate e commit não rodados** neste executor (shell negado); `.auto/resultado.json` = `concluida` com nota "gate
+  pelo orquestrador" — rodar `npm run verify` e commitar com `Refs F0-T08`. Divergências vs web: D43–D45, D47, D48.
+- `normalizeServer` em `src/services/api.ts` é código morto pré-existente (D55) — não mexer nesta tarefa.
 - O `../organiza-ai-web` não foi editado nesta tarefa.
