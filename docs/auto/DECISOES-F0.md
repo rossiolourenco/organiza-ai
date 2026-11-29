@@ -2,7 +2,7 @@
 
 > Contexto, opções e escolha das decisões das partes `-mobile` da Fase F0. A parte web (`-web`) registrou
 > D10–D20 e D59–D72 no repositório `organiza-ai-web`; aqui ficam as decisões específicas do app.
-> Seções por sub-tarefa: **F0-T04-mobile** (D21–D41), depois F0-T08-mobile e F0-T09-mobile.
+> Seções por sub-tarefa: **F0-T04-mobile** (D21–D41), **F0-T08-mobile** (D42–D59) e **F0-T09-mobile** (D60–D66).
 > Decisões do orquestrador (não do executor) usam o prefixo `O`.
 
 ## D21 — Serviço de módulos em `src/services/financas.ts`
@@ -348,4 +348,81 @@
   substituída por 1 dígito (via `onSelectionChange`) = digitação; qualquer outra mudança = **colagem**, que chama
   `lerCentavos` com o **texto completo** (símbolo/separador incluídos), então `R$` num campo `USD` é recusado.
 - **Motivo:** colagem inválida e símbolo de outra moeda não alteram o valor; backspace e digitação continuam em centavos.
+
+---
+
+## F0-T09-mobile — assinatura da seção 8 (Mobile) do threat model
+
+> A seção 8 de `../organiza-ai-web/docs/financas/THREAT-MODEL.md` foi escrita na F0-T09 (-api/-web) como requisito,
+> porque o app ainda não tinha Finanças. A `F0-T09-mobile` revisa a seção contra o código/testes reais e assina no
+> repositório do app. Spec: `../organiza-ai-web/docs/specs/F0-T09-threat-model.md` (RF-09/RF-10, RC-02..RC-05,
+> CA7/CA8). Nenhum código de produção foi alterado.
+
+### D60 — Assinatura em `docs/financas/THREAT-MODEL-MOBILE.md`, não no web
+
+- **Contexto:** a seção 8 precisa de assinatura no repositório `organiza-ai` (AGENTS.md/modo Desktop), mas o executor
+  não pode editar `../organiza-ai-web`.
+- **Opções:** (a) editar a seção 8 no web; (b) criar a assinatura no app e deixar o web apenas referenciando.
+- **Escolha:** (b) — `docs/financas/THREAT-MODEL-MOBILE.md` é a assinatura (M1–M10, SM1–SM9, riscos R14/RA1–RA4,
+  itens do dono, bloco datado e regra de manutenção). O §8 do web continua "pendente de revisão/assinatura" e o dono
+  o linka ao fechar a F0.
+- **Motivo:** respeita o dono do documento (web) e o limite do executor; mantém a assinatura rastreável no repo que
+  ela descreve.
+
+### D61 — Status promovidos só com prova; M2/M3 ficam parciais
+
+- **Contexto:** a seção 8 marcava tudo como `Planejado`/`Futuro` por não haver Finanças no app.
+- **Escolha:**
+  - **M1 → `Mitigado`:** `sessionStorage.ts` é o único caminho de sessão e usa `SecureStore` no nativo; `AuthProvider`
+    limpa em logout/401/exclusão; testes de login e 401 provam o fluxo.
+  - **M10 → `Mitigado`:** `config.ts` fixa a origem HTTPS oficial, recusa HTTP remoto, não há campo "Servidor" na UI e
+    a sessão antiga é reescrita para `API_ORIGIN` (`config.test.ts`, `navigation.test.tsx`). Resíduos: `normalizeServer`
+    morto (RA3) e conferência de `EXPO_PUBLIC_API_URL` no build (item do dono).
+  - **M2 e M3 → `Parcial (F1-T01-mobile)`:** hoje não há dado financeiro persistido nem rota financeira com id/`espacoId`
+    (evidência por grep e pela casca), mas o teste/garantia que mantém isso nas telas financeiras só nasce na F1.
+  - **M4–M7 → `Planejado`/`Futuro`** com fase dona; **M8/M9 → `Aceito (R14/RA1)`**.
+- **Motivo:** "Mitigado" exige arquivo/teste real; promover M2/M3 sem a primeira tela seria afirmar controle que não
+  existe. Onde a realidade mudou (SecureStore, nada financeiro em `AsyncStorage`, deep links sem ids, `config.ts`),
+  a mudança está registrada com evidência.
+
+### D62 — Ameaças SM1–SM9 e riscos aceitos RA1–RA4
+
+- **Contexto:** a revisão encontrou resíduos que a seção 8 não listava (mensagem de 4xx em telas legadas sem
+  `traduzirErroApi`, corpo de 5xx ainda parseado, `code`/`campos` em 401/403/404, preferência de módulo sobrevivendo
+  ao logout, flag cacheada, `normalizeServer` morto, token na prévia Web, screenshot, notificações/anexos).
+- **Escolha:** cada um entra como `SM#` com estado, evidência e fase dona. Riscos sem correção na F0 viram
+  `RA1` (root/jailbreak), `RA2` (preferência após logout — decisão LGPD), `RA3` (`normalizeServer`) e `RA4` (token na
+  prévia Web); R14 (pinning) é mantido com o mesmo ID do web.
+- **Motivo:** nenhuma ameaça fica órfã; o que depende da F1 fica `Parcial`/`Futuro`, e o que é aceito tem "revisar em".
+
+### D63 — Limitação explícita: o §8 do web continua pendente
+
+- **Escolha:** o bloco de assinatura diz que o documento web §8 **não** foi alterado e continua marcado como pendente
+  até o dono linkar `docs/financas/THREAT-MODEL-MOBILE.md` e commitar o web.
+- **Motivo:** não simular que a assinatura mobile fecha a tarefa no roadmap; a F0-T09 só fica ✅ quando o dono fecha
+  a fase no web.
+
+### D64 — Gate e commit locais nesta sub-tarefa
+
+- **Contexto:** a tarefa é somente documentação; era preciso garantir que ela não quebra o gate e registrar o
+  resultado real antes do commit.
+- **Escolha:** rodar `npm run verify` **full** e commitar localmente na `fase/F0`. Resultado: **21 suítes/172 testes**
+  verdes, typecheck, lint e export Web/Android/iOS. Sem push/PR/merge.
+- **Motivo:** AI-GUIDELINES §3 — gate com saída real, sem presumir sucesso. Nenhum teste foi alterado ou
+  enfraquecido; o orquestrador ainda pode reexecutar o gate antes de fechar a fase.
+
+### D65 — Regra de manutenção da assinatura
+
+- **Escolha:** atualizar o documento quando nascer endpoint de escrita, modo offline, anexos, notificações, mudança de
+  autenticação/sessão, de `config.ts`/pinning, de proteção de screenshot, exportação/importação, espaço compartilhado,
+  IA/Open Finance ou upgrade do Expo SDK.
+- **Motivo:** a assinatura precisa continuar rastreável; o documento web §10 já tem a regra equivalente para API/Web.
+
+### D66 — Sem código, dependência ou mudança de contrato
+
+- **Escolha:** apenas documentação (`THREAT-MODEL-MOBILE.md`, `LEIA-ME.md`, `PROGRESS.md`, `DECISOES-F0.md`,
+  `.auto/*`). Nenhum `package.json`, `app.json`, teste, `.opencode/`, `AGENTS.md`, `.github/`, `scripts/` ou arquivo do
+  web foi tocado.
+- **Motivo:** escopo da sub-tarefa e critérios de escalonamento do modo autônomo (dependência nova/upgrade/CI ficam
+  com o dono).
 

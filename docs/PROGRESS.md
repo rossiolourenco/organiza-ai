@@ -6,20 +6,23 @@ _Última atualização: 2026-11-29_
 > (`/wrap-up`). Backlog: `../organiza-ai-web/docs/financas/ROADMAP-4.0.md`.
 
 ## Estado atual
-- Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile e F0-T08-mobile concluídas**
-  (seletor/casca com flag e preferência local; dinheiro em centavos, data sem fuso, Problem Details e os campos
-  `CampoDinheiro`/`CampoData`). Falta a **F0-T09-mobile** (revisão/assinatura da seção Mobile do threat model).
+- Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile, F0-T08-mobile e
+  F0-T09-mobile concluídas** (seletor/casca com flag e preferência local; dinheiro em centavos, data sem fuso,
+  Problem Details e os campos `CampoDinheiro`/`CampoData`; assinatura da seção 8 do threat model em
+  `docs/financas/THREAT-MODEL-MOBILE.md`). Falta fechar a F0 no web (linkar a assinatura no §8) e abrir o PR.
 - Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
   módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho.
 - Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; telas
   financeiras reais (Fase 1).
 
 ## Em andamento
-- [ ] F0-T09-mobile: revisar e assinar a seção 8 (Mobile) de `../organiza-ai-web/docs/financas/THREAT-MODEL.md`.
+- [ ] Fechar a F0 no `organiza-ai-web`: linkar `docs/financas/THREAT-MODEL-MOBILE.md` na seção 8 do
+  `docs/financas/THREAT-MODEL.md` e marcar a F0-T09 no roadmap (o orquestrador atualiza sem commit; o dono commita
+  o web; o executor não edita o web).
 
 ## Próximas tarefas
-1. F0-T09-mobile (revisão/assinatura da seção Mobile) e, no web, fechar a tarefa no roadmap.
-2. Abrir PR da `fase/F0` e acompanhar a primeira execução do `CI Mobile` (secret `DEV_STANDARDS_TOKEN` já criado).
+1. Fechar a F0 no web (assinatura mobile linkada no §8) e abrir o PR da `fase/F0`.
+2. Acompanhar a primeira execução do `CI Mobile` (secret `DEV_STANDARDS_TOKEN` já criado).
 3. Publicar o 3.3.1 nas lojas (pré-requisito).
 4. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência do dono**, fora do escopo das sub-tarefas da F0.
 5. Telas financeiras reais (Fase 1), consumindo `formatarCentavos`/`lerCentavos`/`traduzirErroApi` e os campos.
@@ -27,6 +30,7 @@ _Última atualização: 2026-11-29_
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-11-29 | F0-T09 mobile: assinatura da seção 8 no repo do app (`docs/financas/THREAT-MODEL-MOBILE.md`); M1/M10 promovidos a `Mitigado` com evidência; M2/M3 `Parcial (F1-T01-mobile)`; SM1–SM9 e riscos RA1–RA4; web §8 continua pendente até o dono linkar | `docs/auto/DECISOES-F0.md` (D60–D66), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-11-29 | F0-T08 mobile: domínio em `src/domain/financas/`; campos controlados; sem `aria-invalid` no RN (alerta + borda); colar×digitar reconstruído no `onChangeText`; `ApiError.code/campos` em 4xx; gate/commit pendentes (shell negado) | `docs/auto/DECISOES-F0.md` (D42–D49) |
 | 2026-11-29 | F0-T08 mobile (rodada 1): seleção/digitação (`onSelectionChange`), ref `valorEmitido` no `CampoData`, `message` só em 4xx, parser em `src/services/problem-details.ts`, moeda sem allowlist, `decimal-pad`, chave de campo sanitizada | `docs/auto/DECISOES-F0.md` (D50–D58) |
 | 2026-11-29 | F0-T08 mobile (gate): classificação por edição de 1 caractere no `CampoDinheiro` + `lerCentavos` com o texto completo da colagem (colagem inválida/símbolo de outra moeda não alteram o valor) | `docs/auto/DECISOES-F0.md` (D59) |
@@ -51,6 +55,10 @@ _Última atualização: 2026-11-29_
 - Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência registrada, fora do escopo da F0-T04** (a spec não a lista como dependência; nenhum `npx expo install`/upgrade foi feito nesta tarefa).
 - Atualização do `ROADMAP-4.0.md` e do status da spec no `organiza-ai-web`: nas partes `-mobile`, o orquestrador
   atualiza o roadmap e o `PROGRESS.md` do web **sem commit** (o dono commita ao fechar a fase).
+- F0-T09-mobile: a assinatura foi feita no modo autônomo (2026-11-29), **sem revisão humana**; o dono deve revisar
+  e linkar `docs/financas/THREAT-MODEL-MOBILE.md` no §8 do web antes do release 4.0.
+- F0-T09-mobile: `npm run verify` full **verde** em 2026-11-29 (21 suítes/172 testes, typecheck, lint e export
+  Web/iOS/Android); commit local na `fase/F0`, sem push. Nenhum teste foi alterado.
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
@@ -73,4 +81,11 @@ _Última atualização: 2026-11-29_
   `request()` (mover o `response.json()` para o bloco 4xx), teto de itens inválidos em `errors[]`, `code`/`campos`
   preenchidos também em 401/403/404, e `normalizeServer` morto aceitando HTTP/IP (remover na 3.4).
 - `normalizeServer` em `src/services/api.ts` é código morto pré-existente (D55) — não mexer nesta tarefa.
-- O `../organiza-ai-web` não foi editado nesta tarefa.
+- F0-T09-mobile: entregue `docs/financas/THREAT-MODEL-MOBILE.md` (seção 8 revisada contra o código/testes; tabela
+  M1–M10, SM1–SM9, riscos R14/RA1–RA4, itens do dono e bloco de assinatura), além de `LEIA-ME.md`, deste
+  `PROGRESS.md` e de `docs/auto/DECISOES-F0.md` (D60–D66). Nenhum código, teste, `package.json`, `app.json`,
+  `.opencode/`, `AGENTS.md`, `.github/` ou `scripts/` foi alterado; o `../organiza-ai-web` não foi editado.
+- Residuais do app que o threat model mantém para a F1: `message` de 4xx em telas legadas sem `traduzirErroApi`
+  (SM1), corpo de 5xx ainda parseado em `request()` (SM2), `code`/`campos` em 401/403/404 (SM3), flag sem
+  revalidação em sessão aberta (SM5), screenshot/app switcher (SM8), notificações/anexos (SM9). `normalizeServer`
+  (SM6/RA3) sai na 3.4 e o token da prévia Web (SM7/RA4) está fora do build de loja.
