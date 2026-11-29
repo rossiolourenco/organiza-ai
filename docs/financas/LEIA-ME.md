@@ -12,7 +12,7 @@ seção 8 do threat model fica neste repositório:
 | Metodologia (ordem API → Web → Mobile) | `../organiza-ai-web/docs/financas/METODOLOGIA.md` |
 | Definition of Done | `../organiza-ai-web/docs/financas/DEFINITION-OF-DONE.md` |
 | Threat model (API/Web; a seção 8 é assinada neste repo) | `../organiza-ai-web/docs/financas/THREAT-MODEL.md` |
-| Threat model — assinatura da seção 8 (Mobile, F0-T09-mobile) | `docs/financas/THREAT-MODEL-MOBILE.md` |
+| Threat model — assinatura da seção 8 (Mobile, F0-T09-mobile, revisada após auditoria) | `docs/financas/THREAT-MODEL-MOBILE.md` |
 | Specs (contratos da API) | `../organiza-ai-web/docs/specs/` |
 
 Decisões só do app: `docs/adr/0002` (framework v2) e `docs/adr/0003` (módulo Finanças no app).

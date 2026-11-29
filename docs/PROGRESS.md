@@ -8,8 +8,9 @@ _Última atualização: 2026-11-29_
 ## Estado atual
 - Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile, F0-T08-mobile e
   F0-T09-mobile concluídas** (seletor/casca com flag e preferência local; dinheiro em centavos, data sem fuso,
-  Problem Details e os campos `CampoDinheiro`/`CampoData`; assinatura da seção 8 do threat model em
-  `docs/financas/THREAT-MODEL-MOBILE.md`). Falta fechar a F0 no web (linkar a assinatura no §8) e abrir o PR.
+  Problem Details e os campos `CampoDinheiro`/`CampoData`; assinatura da seção 8 em
+  `docs/financas/THREAT-MODEL-MOBILE.md`, **revisada após a auditoria da rodada 1**). Falta fechar a F0 no web
+  (linkar a assinatura no §8) e abrir o PR.
 - Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
   módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho.
 - Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; telas
@@ -30,7 +31,8 @@ _Última atualização: 2026-11-29_
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
-| 2026-11-29 | F0-T09 mobile: assinatura da seção 8 no repo do app (`docs/financas/THREAT-MODEL-MOBILE.md`); M1/M10 promovidos a `Mitigado` com evidência; M2/M3 `Parcial (F1-T01-mobile)`; SM1–SM9 e riscos RA1–RA4; web §8 continua pendente até o dono linkar | `docs/auto/DECISOES-F0.md` (D60–D66), `docs/financas/THREAT-MODEL-MOBILE.md` |
+| 2026-11-29 | F0-T09 mobile: assinatura da seção 8 no repo do app (`docs/financas/THREAT-MODEL-MOBILE.md`); nenhum item M1–M10 `Mitigado` — M1/M10 `Parcial` (401 em chamadas diretas e guarda de build); M2/M3 `Parcial`; SM1–SM14 e riscos RA1–RA7; web §8 continua pendente até o dono linkar/ratificar R14 | `docs/auto/DECISOES-F0.md` (D60–D70), `docs/financas/THREAT-MODEL-MOBILE.md` |
+| 2026-11-29 | F0-T09 mobile (auditoria rodada 1): achado alto — a assinatura declarava M1/M10 `Mitigado` sem prova; corrigida para `Parcial`, com SM10–SM14/RA5–RA7 (401, backup do token, caches LGPD, R10, falha ao limpar); **código inalterado**, gaps com F1/3.4/LGPD | `docs/auto/DECISOES-F0.md` (D67–D70), `docs/auto/revisao.md` |
 | 2026-11-29 | F0-T08 mobile: domínio em `src/domain/financas/`; campos controlados; sem `aria-invalid` no RN (alerta + borda); colar×digitar reconstruído no `onChangeText`; `ApiError.code/campos` em 4xx; gate/commit pendentes (shell negado) | `docs/auto/DECISOES-F0.md` (D42–D49) |
 | 2026-11-29 | F0-T08 mobile (rodada 1): seleção/digitação (`onSelectionChange`), ref `valorEmitido` no `CampoData`, `message` só em 4xx, parser em `src/services/problem-details.ts`, moeda sem allowlist, `decimal-pad`, chave de campo sanitizada | `docs/auto/DECISOES-F0.md` (D50–D58) |
 | 2026-11-29 | F0-T08 mobile (gate): classificação por edição de 1 caractere no `CampoDinheiro` + `lerCentavos` com o texto completo da colagem (colagem inválida/símbolo de outra moeda não alteram o valor) | `docs/auto/DECISOES-F0.md` (D59) |
@@ -59,6 +61,10 @@ _Última atualização: 2026-11-29_
   e linkar `docs/financas/THREAT-MODEL-MOBILE.md` no §8 do web antes do release 4.0.
 - F0-T09-mobile: `npm run verify` full **verde** em 2026-11-29 (21 suítes/172 testes, typecheck, lint e export
   Web/iOS/Android); commit local na `fase/F0`, sem push. Nenhum teste foi alterado.
+- F0-T09-mobile (auditoria): a assinatura foi corrigida; os gaps de código ficam com **F1-T01-mobile** (401 em
+  chamadas diretas, `/financas` sem sessão, URL sem `usuarioId`, cache HTTP, backup do token, limpeza LGPD, falha ao
+  limpar), **3.4** (guarda `!IS_PRODUCTION_API`, `normalizeServer`) e **LGPD** (caches locais). O dono deve
+  ratificar/atualizar a linha R14 do web ao linkar a assinatura.
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
@@ -82,10 +88,14 @@ _Última atualização: 2026-11-29_
   preenchidos também em 401/403/404, e `normalizeServer` morto aceitando HTTP/IP (remover na 3.4).
 - `normalizeServer` em `src/services/api.ts` é código morto pré-existente (D55) — não mexer nesta tarefa.
 - F0-T09-mobile: entregue `docs/financas/THREAT-MODEL-MOBILE.md` (seção 8 revisada contra o código/testes; tabela
-  M1–M10, SM1–SM9, riscos R14/RA1–RA4, itens do dono e bloco de assinatura), além de `LEIA-ME.md`, deste
-  `PROGRESS.md` e de `docs/auto/DECISOES-F0.md` (D60–D66). Nenhum código, teste, `package.json`, `app.json`,
+  M1–M10, SM1–SM14, riscos R14/RA1–RA7, itens do dono e bloco de assinatura), além de `LEIA-ME.md`, deste
+  `PROGRESS.md` e de `docs/auto/DECISOES-F0.md` (D60–D70). Nenhum código, teste, `package.json`, `app.json`,
   `.opencode/`, `AGENTS.md`, `.github/` ou `scripts/` foi alterado; o `../organiza-ai-web` não foi editado.
+- F0-T09-mobile (auditoria): a primeira versão (`4c56f67`) foi corrigida sem tocar código. **M1/M10 não são
+  `Mitigado`**; ver SM10 (401 em chamadas diretas), SM11 (backup do token), SM12 (caches LGPD), SM13 (R10),
+  SM14 (falha ao limpar/logout offline) e RA5–RA7.
 - Residuais do app que o threat model mantém para a F1: `message` de 4xx em telas legadas sem `traduzirErroApi`
-  (SM1), corpo de 5xx ainda parseado em `request()` (SM2), `code`/`campos` em 401/403/404 (SM3), flag sem
-  revalidação em sessão aberta (SM5), screenshot/app switcher (SM8), notificações/anexos (SM9). `normalizeServer`
-  (SM6/RA3) sai na 3.4 e o token da prévia Web (SM7/RA4) está fora do build de loja.
+  (SM1), corpo de 5xx ainda parseado em `request()` + limite de bytes (SM2), `code`/`campos` em 401/403/404 (SM3),
+  flag sem revalidação em sessão aberta (SM5), screenshot/app switcher (SM8), notificações/anexos (SM9),
+  401 em chamadas diretas (SM10), backup do token (SM11), caches LGPD (SM12), R10 (SM13) e falha ao limpar a sessão
+  (SM14). `normalizeServer` (SM6/RA3) sai na 3.4; o token da prévia Web (SM7/RA4) está fora do build de loja.

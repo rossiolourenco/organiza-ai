@@ -2,7 +2,8 @@
 
 > Contexto, opções e escolha das decisões das partes `-mobile` da Fase F0. A parte web (`-web`) registrou
 > D10–D20 e D59–D72 no repositório `organiza-ai-web`; aqui ficam as decisões específicas do app.
-> Seções por sub-tarefa: **F0-T04-mobile** (D21–D41), **F0-T08-mobile** (D42–D59) e **F0-T09-mobile** (D60–D66).
+> Seções por sub-tarefa: **F0-T04-mobile** (D21–D41), **F0-T08-mobile** (D42–D59) e **F0-T09-mobile** (D60–D70,
+> com as correções da auditoria em D67–D70).
 > Decisões do orquestrador (não do executor) usam o prefixo `O`.
 
 ## D21 — Serviço de módulos em `src/services/financas.ts`
@@ -363,13 +364,16 @@
 - **Contexto:** a seção 8 precisa de assinatura no repositório `organiza-ai` (AGENTS.md/modo Desktop), mas o executor
   não pode editar `../organiza-ai-web`.
 - **Opções:** (a) editar a seção 8 no web; (b) criar a assinatura no app e deixar o web apenas referenciando.
-- **Escolha:** (b) — `docs/financas/THREAT-MODEL-MOBILE.md` é a assinatura (M1–M10, SM1–SM9, riscos R14/RA1–RA4,
+- **Escolha:** (b) — `docs/financas/THREAT-MODEL-MOBILE.md` é a assinatura (M1–M10, SM1–SM14, riscos R14/RA1–RA7,
   itens do dono, bloco datado e regra de manutenção). O §8 do web continua "pendente de revisão/assinatura" e o dono
   o linka ao fechar a F0.
 - **Motivo:** respeita o dono do documento (web) e o limite do executor; mantém a assinatura rastreável no repo que
   ela descreve.
 
 ### D61 — Status promovidos só com prova; M2/M3 ficam parciais
+
+> **Corrigido em D67:** a auditoria da rodada 1 rebaixou **M1** e **M10** para `Parcial`; os bullets abaixo registram a
+> decisão **inicial** (commit `4c56f67`) e não o status final.
 
 - **Contexto:** a seção 8 marcava tudo como `Planejado`/`Futuro` por não haver Finanças no app.
 - **Escolha:**
@@ -385,7 +389,7 @@
   existe. Onde a realidade mudou (SecureStore, nada financeiro em `AsyncStorage`, deep links sem ids, `config.ts`),
   a mudança está registrada com evidência.
 
-### D62 — Ameaças SM1–SM9 e riscos aceitos RA1–RA4
+### D62 — Ameaças SM1–SM9 e riscos iniciais RA1–RA4 (ampliado em D67–D70)
 
 - **Contexto:** a revisão encontrou resíduos que a seção 8 não listava (mensagem de 4xx em telas legadas sem
   `traduzirErroApi`, corpo de 5xx ainda parseado, `code`/`campos` em 401/403/404, preferência de módulo sobrevivendo
@@ -394,6 +398,7 @@
   `RA1` (root/jailbreak), `RA2` (preferência após logout — decisão LGPD), `RA3` (`normalizeServer`) e `RA4` (token na
   prévia Web); R14 (pinning) é mantido com o mesmo ID do web.
 - **Motivo:** nenhuma ameaça fica órfã; o que depende da F1 fica `Parcial`/`Futuro`, e o que é aceito tem "revisar em".
+  SM10–SM14 e RA5–RA7 vieram da auditoria da rodada 1 (D67–D70).
 
 ### D63 — Limitação explícita: o §8 do web continua pendente
 
@@ -425,4 +430,65 @@
   web foi tocado.
 - **Motivo:** escopo da sub-tarefa e critérios de escalonamento do modo autônomo (dependência nova/upgrade/CI ficam
   com o dono).
+
+---
+
+## Correções da auditoria da F0-T09-mobile (rodada 1)
+
+> A auditoria do commit `4c56f67` deu um **achado alto**: a assinatura declarava `Mitigado` o que o código não
+> provava. A correção é **documental** — nenhum código/teste foi alterado; os gaps são pré-existentes e têm dono/fase.
+
+### D67 — Corrigir a verdade do documento, não o código
+
+- **Contexto:** `M1` foi assinado como `Mitigado`, mas o 401 só encerra a sessão em `Api.call` e no `ModuloProvider`;
+  `AuthProvider.changePassword/deleteAccount/updateProfile`, `SettingsProvider` e `FocusProvider` fazem `request()`
+  direto e ignoram o 401. `M10` foi assinado como `Mitigado`, mas `resolveApiOrigin` aceita qualquer origem HTTPS de
+  `EXPO_PUBLIC_API_URL` e `IS_PRODUCTION_API` não é usado como guarda de build.
+- **Opções:** (a) corrigir o código nesta tarefa; (b) manter a assinatura e registrar o gap; (c) rebaixar os status e
+  registrar SM/RA com dono.
+- **Escolha:** (c). **M1 → `Parcial (F1-T01-mobile)`**, **M10 → `Parcial (checklist 3.4)`**, **SM10** (401 em
+  chamadas diretas) e a guarda de build documentados. O código fica intocado.
+- **Motivo:** a tarefa é documental (escopo/estratégia do modo autônomo); "Mitigado" exige prova, e a assinatura
+  deve refletir o que existe. Corrigir o transporte/providers seria mudança de comportamento de sessão em tarefa de
+  documentação, com risco de regressão em Tarefas/Auth.
+
+### D68 — Backup do SecureStore e caches locais de LGPD
+
+- **Contexto:** o `setItemAsync` de `sessionStorage.ts:18` não passa `keychainAccessible`; o padrão do
+  `expo-secure-store` é `WHEN_UNLOCKED` (`node_modules/expo-secure-store/src/SecureStore.ts:94`), que pode migrar o
+  token em backup/restauração do iOS. O plugin do SecureStore exclui suas entradas do Auto Backup no Android. Além
+  disso, `organiza.settings.v1`, `organiza.plan.v1:<server>:<id>` e `organiza.focus.v2:<server>:<id>` ficam em
+  `AsyncStorage` após logout/exclusão (`SettingsProvider.tsx:43-44`, `FocusProvider.tsx:17`; `AuthProvider.clear`
+  só apaga a sessão) e o Android tem Auto Backup.
+- **Escolha:** registrar **SM11/RA5** (backup do token; decisão `WHEN_UNLOCKED_THIS_DEVICE_ONLY`/`requireAuthentication`
+  na F1-T01-mobile) e **SM12/RA6** (caches LGPD; decisão de limpeza/base legal com F1/LGPD, teste e RIPD).
+- **Motivo:** são riscos reais e não cobertos por SM4/RA2, que falam apenas da preferência de módulo.
+
+### D69 — Ajustes de precisão herdados da auditoria
+
+- **No-store/cache (A5):** o `AutorizacaoFilter` do web responde `Cache-Control: no-store`; o app não tem teste de
+  cache HTTP nativo — registrado em M2/F1.
+- **ATS (A12):** trocado "não há `NSAppTransportSecurity`" por "sem exceção ATS customizada no `app.json`; o projeto
+  iOS gerado usa o padrão do Expo (`NSAllowsArbitraryLoads=false`)".
+- **R10/preferência local (A6):** SM13 registra que a flag é UX, não autorização; os testes
+  `tests/financas.test.tsx`/`tests/moduloProvider.test.tsx` provam que a preferência não abre o módulo com a flag
+  desligada; o servidor deve responder 404/403 (R10 do web).
+- **Deep link sem sessão (A7):** citação correta `app/(main)/_layout.tsx:17`; lacuna de teste `/financas` com
+  `sessionStorage.read` nulo na seção 3.1, dono F1.
+- **`usuarioId` legado (A9):** chamadas financeiras futuras usam `request` direto, não `Api.call` (que anexa
+  `?usuarioId=` em `src/services/api.ts:69`); teste da URL sem `usuarioId` na F1.
+- **SM2 (A11):** ação inclui mover o parse para 4xx e limitar `Content-Length`/bytes.
+- **R14/RA4 (A8):** R14 segue `Aceito`, mas o web ainda diz "Não — F0-T09-mobile"; o dono deve ratificar/atualizar a
+  linha ao linkar. RA4 foi reescrito: o token não vai a `localStorage`; as preferências usam `AsyncStorage`, que na
+  prévia Web é `localStorage`.
+- **Falha ao limpar/logout offline (A10):** SM14/RA7 registram que `write(null)` sem retry pode deixar o token voltar
+  no próximo boot e que o logout offline mantém a sessão remota por até 7 dias; dono F1.
+
+### D70 — Assinatura v2 e rastreabilidade da correção
+
+- **Escolha:** a assinatura passa a declarar "versão corrigida após a auditoria da rodada 1", com o achado alto, o
+  rebaixamento de M1/M10, SM10–SM14, RA5–RA7 e a nota de que o código segue inalterado (gaps com F1/3.4/LGPD). A
+  primeira versão fica registrada no commit `4c56f67`; esta correção é um commit próprio (`Refs F0-T09`).
+- **Motivo:** manter a trilha de auditoria e não reescrever a história: a versão anterior foi assinada e corrigida,
+  e o §8 do web continua pendente até o dono linkar a versão final e ratificar R14.
 
