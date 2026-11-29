@@ -196,3 +196,71 @@
 - **Motivo:** o repositório web é somente leitura para o executor e o orquestrador só pode tocar esses dois arquivos;
   o commit do web é do dono (`AUTOMACAO.md`, "Fechar a fase").
 
+---
+
+## F0-T08-mobile — dinheiro, data e Problem Details no app
+
+> Porte fiel da `-web` (`financas/dominio/{dinheiro,data,problema-api}.ts` e componentes `campo-dinheiro`/`campo-data`)
+> para RN/TS. Divergências deliberadas (a API RN difere de Angular/DOM) estão marcadas.
+
+### D42 — Funções puras em `src/domain/financas/` (ADR-0003)
+
+- **Contexto:** ADR-0003 fixa formatação/conversão em `src/domain/financas/` e componentes em `src/features/financas/`.
+- **Escolha:** `dinheiro.ts`, `data.ts` e `problema-api.ts` são portes 1:1 do web (mesmos nomes, mesma semântica e os
+  mesmos textos pt-BR), sem `parseFloat`, sem `toFixed`/`Math.round`, sem `new Date("AAAA-MM-DD")`.
+- **Motivo:** fonte da verdade é a spec F0-T08 e a `-web`; divergência só onde a plataforma obriga (documentada abaixo).
+
+### D43 — Campos controlados por props em vez de `ControlValueAccessor`
+
+- **Contexto:** Angular usa `ControlValueAccessor`; RN usa componentes controlados.
+- **Escolha:** `CampoDinheiro`/`CampoData` recebem `value` (centavos/`AAAA-MM-DD`, ou `null`) e `onChange`, mais
+  `label`/`moeda`/`erro`/`invalido`/`desabilitado`/`accessibilityHint`/`onBlur`. O valor fora do contrato (ex.: `1.5`)
+  mostra "Valor inválido." e **não** chama `onChange` (o modelo do pai não é alterado).
+- **Motivo:** idioma natural do RN/Expo; preserva a semântica do `writeValue` (o controle mantém o valor recusado).
+
+### D44 — Acessibilidade sem `aria-invalid`/`aria-describedby` (divergência)
+
+- **Contexto:** RN 0.81 não expõe `aria-invalid` nem `aria-describedby` (só `aria-label`, `aria-busy/checked/disabled/
+  expanded/selected`, `aria-live`, `aria-labelledby`). O web usa `aria-invalid` + `aria-describedby` + `role="alert"`.
+- **Escolha:** o estado inválido é transmitido pela borda `danger` (como o `Input` do design system) e o erro é
+  anunciado por um `Text` com `accessibilityRole="alert"` e `accessibilityLiveRegion="polite"` logo abaixo do campo.
+  `accessibilityLabel`/`accessibilityHint`/`accessibilityState={{disabled}}` permanecem no `TextInput`.
+- **Motivo:** equivalência acessível mais próxima no RN; a associação visual campo→erro é preservada pela proximidade.
+
+### D45 — Colar × digitar sem `onPaste` nativo (divergência)
+
+- **Contexto:** RN `TextInput` não tem evento `paste`; o web separa `input` (máscara) de `paste` (parse do valor/data).
+- **Escolha:** no `onChangeText`, um append de exatamente 1 dígito é digitação; a remoção de 1 caractere no fim é
+  backspace; texto só de dígitos aplica a máscara; qualquer outra mudança é **colagem** (dinheiro: `lerCentavos`;
+  data: `dataApiValida`/`lerDataApi`). Colagem inválida/estouro não altera o valor (snap-back do texto).
+- **Motivo:** reconstrução determinística e testável da distinção; cobre CA4/CA9/CA10/CA12.
+
+### D46 — `ApiError` com `code?`/`campos?` e leitura de Problem Details no `request()`
+
+- **Contexto:** `request()` descartava `code`/`errors[]`. A spec pede que o transporte exponha o Problem Details.
+- **Escolha:** `ApiError(message, status, code?, campos?)` (retrocompatível); `request()` popula `code`/`campos` a
+  partir do corpo **somente em 4xx de verdade**, reusando `lerCode`/`lerCampos` de `domain/financas/problema-api`
+  (mesma sanitização/limites). As mensagens fixas de 401/403/404 e o `body.message` cru não mudam.
+- **Motivo:** um único ponto de sanitização; nada de 5xx/rede/1xx-2xx-3xx é exposto em `code`/`campos`.
+
+### D47 — `traduzirErroApi({ status, corpo })` no lugar de `HttpErrorResponse`
+
+- **Escolha:** entrada RN-equivalente `{ status?: number; corpo?: unknown }`; a lógica, os códigos conhecidos
+  (`DADOS_INVALIDOS`, `CONFLITO`, `CHAVE_IDEMPOTENCIA_REUTILIZADA`, `NAO_AUTENTICADO`), o fallback e a regra
+  `detail` nunca lido são idênticos ao web.
+- **Motivo:** `HttpErrorResponse` é do Angular; o contrato (status + corpo parseado) é o mesmo.
+
+### D48 — `teclado number-pad` (não `decimal-pad`)
+
+- **Contexto:** a máscara insere vírgula/barras sozinha; o usuário só digita dígitos (o web usa `inputmode="numeric"`).
+- **Escolha:** `keyboardType="number-pad"` nos dois campos.
+- **Motivo:** fiel ao `inputmode="numeric"` do web e evita teclas de vírgula/ponto que a máscara já trata.
+
+### D49 — Gate e commit não executados no executor (ambiente)
+
+- **Contexto:** neste executor, `shell` está negado (permission) e subagentes aninhados atingiram o limite de
+  profundidade — não foi possível rodar `npm run typecheck`/`lint`/`test`/`verify` nem `git commit`.
+- **Escolha:** entregar código + testes + docs completos e registrar o bloqueio no `.auto/resultado.json` (sem
+  presumir sucesso; AI-GUIDELINES §3: "se não for possível rodar algum comando, dizer isso").
+- **Motivo:** não enfraquecer teste nem fingir gate verde; o orquestrador roda o gate e o commit (ou concede `shell`).
+

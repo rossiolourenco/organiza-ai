@@ -50,3 +50,41 @@ test('lixeira e hábitos usam endpoints reais com método correto', async () => 
     'https://api.example.org/api/habitos/5/registros?data=2026-11-18&usuarioId=7',
     expect.objectContaining({ method: 'DELETE' }));
 });
+test('Problem Details: 4xx preenche code/campos sanitizados; 5xx não preenche', async () => {
+  fetchMock.mockResolvedValueOnce({
+    ok: false, status: 400,
+    json: async () => ({
+      message: 'Confira os campos.',
+      code: 'DADOS_INVALIDOS',
+      errors: [
+        { campo: 'valorCentavos', mensagem: 'Informe um valor maior que zero.' },
+        { campo: '__proto__', mensagem: 'poluído' },
+      ],
+    }),
+  });
+  const erro400 = await request('https://api.example.org', '/tarefas').catch(e => e) as ApiError;
+  expect(erro400).toBeInstanceOf(ApiError);
+  expect(erro400.status).toBe(400);
+  expect(erro400.code).toBe('DADOS_INVALIDOS');
+  expect(erro400.campos?.['valorCentavos']).toBe('Informe um valor maior que zero.');
+  expect(erro400.campos?.['__proto__']).toBeUndefined();
+  expect(Object.getPrototypeOf(erro400.campos)).toBeNull();
+
+  fetchMock.mockResolvedValueOnce({
+    ok: false, status: 500,
+    json: async () => ({ code: 'ERRO_INTERNO', errors: [{ campo: 'x', mensagem: 'stack trace' }] }),
+  });
+  const erro500 = await request('https://api.example.org', '/tarefas').catch(e => e) as ApiError;
+  expect(erro500.code).toBeUndefined();
+  expect(erro500.campos).toBeUndefined();
+});
+test('Problem Details: 400 sem errors[] deixa campos indefinido e mantém message', async () => {
+  fetchMock.mockResolvedValueOnce({
+    ok: false, status: 400,
+    json: async () => ({ message: 'Prazo inválido' }),
+  });
+  const erro = await request('https://api.example.org', '/tarefas').catch(e => e) as ApiError;
+  expect(erro.message).toBe('Prazo inválido');
+  expect(erro.code).toBeUndefined();
+  expect(erro.campos).toBeUndefined();
+});

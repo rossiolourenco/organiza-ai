@@ -6,27 +6,32 @@ _Última atualização: 2026-11-29_
 > (`/wrap-up`). Backlog: `../organiza-ai-web/docs/financas/ROADMAP-4.0.md`.
 
 ## Estado atual
-- Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile concluída** — seletor de
-  módulo "Tarefas | Finanças" e casca honesta de Finanças (sem telas de negócio) atrás da feature flag.
+- Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile concluída**; **F0-T08-mobile
+  implementada** (formatação/leitura de dinheiro em centavos, data sem fuso, Problem Details e os campos `CampoDinheiro`
+  e `CampoData`) — pendente do gate e do commit (ver "Em andamento").
 - Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
   módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho.
 - Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; telas
   financeiras reais (Fase 1).
 
 ## Em andamento
-- [ ] Nenhuma — F0-T04-mobile commitada (`06f6822`) e com a **rodada 1 de revisão/auditoria corrigida** (próximo
-  passo: concluir a revisão, abrir PR e acompanhar a primeira execução do `CI Mobile`).
+- [ ] F0-T08-mobile: código e testes prontos em `src/domain/financas/` + `src/features/financas/` (`CampoDinheiro`,
+  `CampoData`) e `src/services/api.ts` (`ApiError.code/campos` em 4xx); **gate (`npm run verify`) e commit não
+  executados** neste executor (shell negado + limite de subagentes) — registrar em `.auto/resultado.json`.
 
 ## Próximas tarefas
-1. Concluir a revisão da F0-T04-mobile (branch `fase/F0`), abrir PR e acompanhar a primeira execução do `CI Mobile`
+1. Rodar o gate da F0-T08-mobile (`npm run typecheck`, `lint`, `test -- --silent`, `npm run verify` full) e commitar
+   (Conventional Commits, `Refs F0-T08`); depois revisão (`reviewer` + `security-auditor`) pelo orquestrador.
+2. Concluir a revisão da F0-T04-mobile (branch `fase/F0`), abrir PR e acompanhar a primeira execução do `CI Mobile`
    (secret `DEV_STANDS_TOKEN` já criado).
-2. Publicar o 3.3.1 nas lojas (pré-requisito).
-3. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência fora do escopo da F0-T04**, registrada abaixo.
-4. F0-T08 — componentes de dinheiro/data e formatação de valores (próxima etapa do módulo Finanças).
+3. Publicar o 3.3.1 nas lojas (pré-requisito).
+4. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência fora do escopo da F0-T04**, registrada abaixo.
+5. F0-T09 e telas financeiras reais (Fase 1), consumindo `formatarCentavos`/`lerCentavos`/`traduzirErroApi` e os campos.
 
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-11-29 | F0-T08 mobile: domínio em `src/domain/financas/`; campos controlados; sem `aria-invalid` no RN (alerta + borda); colar×digitar reconstruído no `onChangeText`; `ApiError.code/campos` em 4xx; gate/commit pendentes (shell negado) | `docs/auto/DECISOES-F0.md` (D42–D49) |
 | 2026-11-29 | F0-T04 mobile: seletor no cabeçalho via `Segmented`/`headerExtra`; guard em `/financas` redireciona para `/home`; serviço `financas.ts` com `modulos()` (timeout 5 s); preferência `organiza-modulo-ativo` | `docs/auto/DECISOES-F0.md` (D21–D29) |
 | 2026-11-29 | F0-T04 mobile (rodada 1 de revisão): leitura única por valores estáveis, corrida preferência×escolha, selecionado pela rota, acessibilidade do seletor, 401→`expire`, guard neutro | `docs/auto/DECISOES-F0.md` (D30–D39) |
 | 2026-11-28 | F0-T01 mobile: gate confere a tag do submódulo, `opencode.jsonc` substitui `opencode.json` e o CI faz checkout recursivo (validado localmente) | ADR-0002 (mobile) |
@@ -57,4 +62,9 @@ _Última atualização: 2026-11-29_
   corpo inválido (falha fechada) é coberto em `tests/modulos.test.ts` (`lerModulos`).
 - Limitação aceita: dentro de Finanças > Perfil não há seletor/"Voltar" próprios (volta pela aba Resumo) — ver D38.
 - Primeira execução do `CI Mobile` pendente; o secret `DEV_STANDARDS_TOKEN` já existe no repositório.
+- F0-T08-mobile: entregue em `src/domain/financas/` (`dinheiro`, `data`, `problema-api`) e
+  `src/features/financas/` (`CampoDinheiro`, `CampoData`), com `src/services/api.ts` populando `ApiError.code/campos`
+  em 4xx. Testes novos: `tests/{dinheiro,data,problema-api}.test.ts` + `tests/{campo-dinheiro,campo-data}.test.tsx`
+  (+ 2 casos em `tests/api.test.ts`). **Gate e commit não rodados** neste executor (shell negado); o orquestrador
+  deve rodar `npm run verify` e commitar com `Refs F0-T08`. Divergências vs web: D43–D45, D47, D48.
 - O `../organiza-ai-web` não foi editado nesta tarefa.

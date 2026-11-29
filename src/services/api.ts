@@ -1,7 +1,13 @@
 import { Category, FocoSession, Habit, HabitInput, Planejamento, PlanejamentoItem, Session, Task, TaskInput } from '../types/models';
+import { lerCampos, lerCode } from '../domain/financas/problema-api';
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(
+    message: string,
+    public status: number,
+    public code?: string,
+    public campos?: Record<string, string>,
+  ) { super(message); }
 }
 export function normalizeServer(value: string): string {
   const raw = value.trim();
@@ -24,14 +30,23 @@ export async function request<T>(server: string, path: string, options: RequestI
     });
     if (!response.ok) {
       let message = `Não foi possível realizar a operação (HTTP ${response.status}).`;
+      let code: string | undefined;
+      let campos: Record<string, string> | undefined;
       try {
         const body = await response.json();
         if (typeof body.message === 'string') message = body.message;
+        // Problem Details (ADR-0007): code/errors[] só são lidos em 4xx de verdade, com a mesma sanitização/limites
+        // do `traduzirErroApi`. 5xx/rede/1xx-2xx-3xx nunca populam code/campos.
+        if (response.status >= 400 && response.status < 500) {
+          code = lerCode(body);
+          const lidos = lerCampos(typeof body === 'object' && body !== null ? (body as { errors?: unknown }).errors : undefined);
+          if (Object.keys(lidos).length > 0) campos = lidos;
+        }
       } catch { /* Respostas vazias/HTML não são apresentadas como mensagens confiáveis. */ }
       if (response.status === 401) message = token ? 'Sessão expirada. Entre novamente.' : 'E-mail ou senha incorretos.';
       if (response.status === 403) message = 'Você não tem acesso a este recurso.';
       if (response.status === 404) message = 'Registro não encontrado. Atualize a lista.';
-      throw new ApiError(message, response.status);
+      throw new ApiError(message, response.status, code, campos);
     }
     return response.status === 204 ? undefined as T : await response.json() as T;
   } catch (error) {
