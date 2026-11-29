@@ -15,9 +15,12 @@ export function ModuloSeletor() {
 
   const selecionado: Modulo = pathname.startsWith('/financas') ? 'financas' : 'tarefas';
   const trocar = (modulo: Modulo) => {
-    if (modulo === selecionado) return;
+    // Grava a preferência sempre (mesmo ao tocar no módulo já selecionado, ex.: deep link),
+    // e navega apenas quando há troca efetiva de módulo.
     void selecionarModulo(modulo)
-      .then(() => { router.replace(modulo === 'financas' ? '/financas' : '/home'); })
+      .then(() => {
+        if (modulo !== selecionado) router.replace(modulo === 'financas' ? '/financas' : '/home');
+      })
       .catch(() => undefined);
   };
   const options: { value: Modulo; label: string; icon: 'check-square' | 'trending-up' }[] = [

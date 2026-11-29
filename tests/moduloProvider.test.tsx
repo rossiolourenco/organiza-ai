@@ -79,6 +79,29 @@ test('401 em /api/modulos encerra a sessão e falha fechado', async () => {
   expect(mockExpire).toHaveBeenCalledWith('tok');
 });
 
+test('expire não é chamado em erro de rede, 5xx nem timeout', async () => {
+  // Erro de rede.
+  fetchMock.mockRejectedValue(new Error('network'));
+  let hook = renderHook(useModulo, { wrapper });
+  await waitFor(() => expect(hook.result.current.carregado).toBe(true));
+  expect(mockExpire).not.toHaveBeenCalled();
+  hook.unmount();
+
+  // 5xx.
+  fetchMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+  hook = renderHook(useModulo, { wrapper });
+  await waitFor(() => expect(hook.result.current.carregado).toBe(true));
+  expect(mockExpire).not.toHaveBeenCalled();
+  hook.unmount();
+
+  // Timeout (abort).
+  fetchMock.mockRejectedValue(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+  hook = renderHook(useModulo, { wrapper });
+  await waitFor(() => expect(hook.result.current.carregado).toBe(true));
+  expect(mockExpire).not.toHaveBeenCalled();
+  hook.unmount();
+});
+
 test('selecionar módulo grava e expõe a preferência', async () => {
   fetchMock.mockResolvedValue(ok(true));
   const hook = renderHook(useModulo, { wrapper });
@@ -137,7 +160,7 @@ test('AsyncStorage.getItem rejeitando cai em tarefas sem exceção', async () =>
   expect(hook.result.current.moduloAtivo).toBe('tarefas');
 });
 
-test('troca de sessão descarta o estado e relê GET /api/modulos', async () => {
+test('remontagem com nova sessão (via key) descarta o estado e relê GET /api/modulos', async () => {
   fetchMock.mockResolvedValue(ok(true));
   const first = renderHook(useModulo, { wrapper });
   await waitFor(() => expect(first.result.current.carregado).toBe(true));

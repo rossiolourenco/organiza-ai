@@ -141,3 +141,21 @@
 - **Escolha:** não adicionar `cache:'no-store'` no cliente; o controle de cache da resposta fica com o backend.
 - **Motivo:** o cache em memória já é descartado ao sair da área autenticada; forçar `no-store` no cliente seria
   redundante e inconsistente entre as plataformas (RN/Web).
+
+### D40 — UX do `replace` em cold start por deep link
+
+- **Contexto:** o seletor e a retomada trocam de módulo com `router.replace(...)` para não crescer a pilha. Em cold
+  start direto em `/financas` (deep link/restauração), a pilha começa sem `/home` abaixo; o primeiro "voltar" pode cair
+  em `/home` (rota inicial do grupo `(tabs)`), rearmar a retomada (que ainda não disparou) e "ricochetear" de volta para
+  `/financas` se a preferência for `financas`.
+- **Escolha aceita:** manter `replace` (menor mudança, pilha enxuta e troca idempotente); a retomada é limitada a uma
+  vez por montagem (`retomou`), então não há loop. O comportamento fica documentado, não corrigido.
+- **Motivo:** correção de UX (pilha/histórico dedicado) pertenceria a uma tarefa de navegação, fora do escopo da F0-T04.
+
+### D41 — Altura do `Segmented` compartilhado (42 → 48 px)
+
+- **Contexto:** para atender o alvo de toque do seletor (D34), o `Segmented` passou de 42 para 48 px (`tokens.touch`).
+- **Escolha aceita:** a mudança vale para todos os usos do `Segmented` (Tarefas/Planejar também), por ser o componente
+  compartilhado.
+- **Motivo:** melhoria única e coerente com o design system (48 px); a diferença de altura é mínima e não altera
+  comportamento funcional das telas de Tarefas.

@@ -97,6 +97,21 @@ test('deep link /financas com preferência tarefas mostra Finanças selecionado'
   expect(screen.getByLabelText('Tarefas').props.accessibilityState).toMatchObject({ selected: false });
 }, 15000);
 
+test('tocar no módulo já selecionado ainda grava a preferência (RF-07/CA6)', async () => {
+  await AsyncStorage.setItem('organiza-modulo-ativo', 'tarefas');
+  mockFetch(true);
+  const navigation = renderRouter(routes, { initialUrl: '/financas' });
+  await screen.findByText('Resumo chega em breve');
+  expect(screen.getByLabelText('Finanças').props.accessibilityState).toMatchObject({ selected: true });
+
+  fireEvent.press(screen.getByLabelText('Finanças'));
+  await waitFor(async () => {
+    expect(await AsyncStorage.getItem('organiza-modulo-ativo')).toBe('financas');
+  });
+  // Permanece em Finanças (não navega de novo).
+  expect(navigation.getPathname()).toContain('/financas');
+}, 15000);
+
 test('carregando o guard não revela "Finanças" antes do redirect (flag desligada)', async () => {
   let resolveModulos!: (r: { ok: boolean; status: number; json: () => Promise<unknown> }) => void;
   fetchMock.mockImplementation((url: string) => {
