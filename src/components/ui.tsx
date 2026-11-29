@@ -547,8 +547,9 @@ export const DateField = DateSelector;
 
 /* ------------------------------- estrutura -------------------------------- */
 
-export function AppHeader({ title, subtitle, action, onBack, eyebrow }: {
+export function AppHeader({ title, subtitle, action, onBack, eyebrow, headerExtra }: {
   title: string; subtitle?: string; action?: React.ReactNode; onBack?: () => void; eyebrow?: string;
+  headerExtra?: React.ReactNode;
 }) {
   const { colors } = useTheme();
   return <View style={{ gap: tokens.space.sm, marginBottom: tokens.space.xs }}>
@@ -565,14 +566,16 @@ export function AppHeader({ title, subtitle, action, onBack, eyebrow }: {
       </Row>
       {action}
     </Row>
+    {headerExtra}
   </View>;
 }
 
 export function Screen({ children, title, subtitle, refreshing, onRefresh, action, onBack, eyebrow,
-  scroll = true, header = true, fab, fabBottom, contentStyle }: React.PropsWithChildren<{
+  scroll = true, header = true, fab, fabBottom, contentStyle, headerExtra }: React.PropsWithChildren<{
   title: string; subtitle?: string; refreshing?: boolean; onRefresh?: () => void;
   action?: React.ReactNode; onBack?: () => void; eyebrow?: string; scroll?: boolean;
   header?: boolean; fab?: React.ReactNode; fabBottom?: number; contentStyle?: ViewStyle;
+  headerExtra?: React.ReactNode;
 }>) {
   const { colors } = useTheme();
   return <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: colors.background }}>
@@ -581,10 +584,12 @@ export function Screen({ children, title, subtitle, refreshing, onRefresh, actio
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh}
           tintColor={colors.primary} colors={[colors.primary]} /> : undefined}
         contentContainerStyle={[styles.screen, contentStyle]}>
-        {header && <AppHeader title={title} subtitle={subtitle} action={action} onBack={onBack} eyebrow={eyebrow} />}
+        {header && <AppHeader title={title} subtitle={subtitle} action={action} onBack={onBack} eyebrow={eyebrow}
+          headerExtra={headerExtra} />}
         {children}
       </ScrollView> : <View style={[styles.screen, { flex: 1 }, contentStyle]}>
-        {header && <AppHeader title={title} subtitle={subtitle} action={action} onBack={onBack} eyebrow={eyebrow} />}
+        {header && <AppHeader title={title} subtitle={subtitle} action={action} onBack={onBack} eyebrow={eyebrow}
+          headerExtra={headerExtra} />}
         {children}
       </View>}
       {fab}

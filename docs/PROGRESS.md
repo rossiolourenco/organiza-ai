@@ -1,27 +1,33 @@
 # Progresso — Organiza Aí Mobile
 
-_Última atualização: 2026-11-28_
+_Última atualização: 2026-11-29_
 
 > Modelo: `dev-standards/00-bootstrap/progress-template.md`. Lido no início de toda sessão e atualizado no fim
 > (`/wrap-up`). Backlog: `../organiza-ai-web/docs/financas/ROADMAP-4.0.md`.
 
 ## Estado atual
-- Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças especificado (PRD, regras, modelo, ADRs); nenhum código financeiro ainda.
-- Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados (F0-T01 mobile validada localmente).
-- Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação.
+- Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile concluída** — seletor de
+  módulo "Tarefas | Finanças" e casca honesta de Finanças (sem telas de negócio) atrás da feature flag.
+- Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
+  módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho.
+- Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; telas
+  financeiras reais (Fase 1).
 
 ## Em andamento
-- [ ] Nenhuma — próximo passo concreto: revisar o diff da F0-T01, commitar/abrir PR e acompanhar a primeira execução do `CI Mobile`.
+- [ ] Nenhuma — próximo passo concreto: revisão do diff da F0-T04-mobile (reviewer + security-auditor), depois
+  commit/PR e primeira execução do `CI Mobile`.
 
 ## Próximas tarefas
-1. Commit/PR da F0-T01-mobile e primeira execução do CI (secret `DEV_STANDARDS_TOKEN` já criado no repositório).
+1. Revisar e commitar a F0-T04-mobile (branch `fase/F0`); acompanhar a primeira execução do `CI Mobile`
+   (secret `DEV_STANDS_TOKEN` já criado).
 2. Publicar o 3.3.1 nas lojas (pré-requisito).
-3. Upgrade do Expo SDK (P0 do 3.4, advisories) antes da F0-T04.
-4. F0-T04-mobile — seletor de módulo (depois da F0-T03 na API).
+3. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência fora do escopo da F0-T04**, registrada abaixo.
+4. F0-T08 — componentes de dinheiro/data e formatação de valores (próxima etapa do módulo Finanças).
 
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-11-29 | F0-T04 mobile: seletor no cabeçalho via `Segmented`/`headerExtra`; guard em `/financas` redireciona para `/home`; serviço `financas.ts` com `modulos()` (timeout 5 s); preferência `organiza-modulo-ativo` | `docs/auto/DECISOES-F0.md` (D21–D29) |
 | 2026-11-28 | F0-T01 mobile: gate confere a tag do submódulo, `opencode.jsonc` substitui `opencode.json` e o CI faz checkout recursivo (validado localmente) | ADR-0002 (mobile) |
 | 2026-11-24 | Finanças na stack existente, monólito modular, lançamento 4.0 com feature flag | ADR-0002 (web) |
 | 2026-11-24 | Nomes em português | ADR-0004 (web) |
@@ -37,10 +43,13 @@ _Última atualização: 2026-11-28_
 - Política de privacidade e termos precisam mencionar dados financeiros antes do 4.0.
 - ID do modelo DeepSeek no `opencode.jsonc`.
 - O `CI Mobile` com o novo checkout (`submodules: recursive`, `fetch-depth: 0`, token) ainda não foi executado; a validação da F0-T01 foi local.
+- Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência registrada, fora do escopo da F0-T04** (a spec não a lista como dependência; nenhum `npx expo install`/upgrade foi feito nesta tarefa).
 - Atualização do `ROADMAP-4.0.md` e do status da spec no `organiza-ai-web` fica a cargo do responsável (repositório não editado nesta tarefa).
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
 - F0-T01-mobile: `npm run verify` full verde em 2026-11-28 (13 suítes, 59 testes; export Web/iOS/Android). Sem commit/push.
+- F0-T04-mobile: `npm run verify` full verde em 2026-11-29 (16 suítes, 72 testes — 13 novos em `modulos`, `moduloProvider` e `financas`; `navigation.test.tsx` intacto; export Web/iOS/Android). Commit local pendente de revisão.
+- No teste de navegação, o `fetch` mockado devolve `[]` para qualquer rota que não o login — o `lerModulos` trata corpo não-objeto como `financas=false`, sem quebrar o app.
 - Primeira execução do `CI Mobile` pendente; o secret `DEV_STANDARDS_TOKEN` já existe no repositório.
 - O `../organiza-ai-web` não foi editado nesta tarefa.

@@ -13,9 +13,9 @@ export function normalizeServer(value: string): string {
   if (!/^https?:\/\//i.test(raw) && !url.port) url.port = '8080';
   return url.origin;
 }
-export async function request<T>(server: string, path: string, options: RequestInit = {}, token?: string): Promise<T> {
+export async function request<T>(server: string, path: string, options: RequestInit = {}, token?: string, timeoutMs = 10000): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${server}/api${path}`, {
       ...options, signal: controller.signal,
