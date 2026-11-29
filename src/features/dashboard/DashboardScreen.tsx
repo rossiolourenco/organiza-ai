@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 import {
   Badge, Button, EmptyState, FloatingActionButton, IconButton, Label, MetricCard, PremiumCard, Progress,
@@ -30,6 +30,7 @@ export default function DashboardScreen() {
   const { moduloAtivo, carregado } = useModulo();
   const { colors } = useTheme();
   const router = useRouter();
+  const pathname = usePathname();
   const today = dayKey();
   const a = analytics(tasks, today);
   const minutes = focusMinutes(state.sessions, today);
@@ -37,14 +38,14 @@ export default function DashboardScreen() {
   const greeting = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
   const firstName = session?.nome.split(' ')[0] || 'você';
 
-  // Retomada (RF-07): último módulo Finanças é retomado uma vez ao cair no Início, só com a flag ligada.
+  // Retomada (RF-07): último módulo Finanças é retomado uma vez ao cair no Início, só com a Home em foco e a flag ligada.
   const retomou = useRef(false);
   useEffect(() => {
-    if (carregado && !retomou.current && moduloAtivo === 'financas') {
+    if (carregado && !retomou.current && moduloAtivo === 'financas' && pathname === '/home') {
       retomou.current = true;
       router.replace('/financas');
     }
-  }, [carregado, moduloAtivo, router]);
+  }, [carregado, moduloAtivo, pathname, router]);
 
   const plan = useMemo(() => planDay(tasks, today, settings.availabilityMinutes), [tasks, today, settings.availabilityMinutes]);
   const accepted = plans.accepted[today] || [];

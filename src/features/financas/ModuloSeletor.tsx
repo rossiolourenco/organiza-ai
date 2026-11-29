@@ -1,24 +1,29 @@
 import React from 'react';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { Segmented } from '../../components/ui';
 import { Modulo, useModulo } from '../../state/ModuloProvider';
 
 /**
- * Seletor "Tarefas | Finanças" (ADR-0003). Renderiza somente com `financas=true`;
- * trocar de módulo grava a preferência local e navega para o Início do módulo.
+ * Seletor "Tarefas | Finanças" (ADR-0003). Renderiza somente com `financas=true`; o estado selecionado
+ * é derivado da rota (deep link/restauração), e trocar de módulo grava a preferência local e navega.
  */
 export function ModuloSeletor() {
-  const { financasHabilitado, moduloAtivo, selecionarModulo } = useModulo();
+  const { financasHabilitado, selecionarModulo } = useModulo();
   const router = useRouter();
+  const pathname = usePathname();
   if (!financasHabilitado) return null;
+
+  const selecionado: Modulo = pathname.startsWith('/financas') ? 'financas' : 'tarefas';
   const trocar = (modulo: Modulo) => {
-    void selecionarModulo(modulo).then(() => {
-      router.replace(modulo === 'financas' ? '/financas' : '/home');
-    });
+    if (modulo === selecionado) return;
+    void selecionarModulo(modulo)
+      .then(() => { router.replace(modulo === 'financas' ? '/financas' : '/home'); })
+      .catch(() => undefined);
   };
   const options: { value: Modulo; label: string; icon: 'check-square' | 'trending-up' }[] = [
     { value: 'tarefas', label: 'Tarefas', icon: 'check-square' },
     { value: 'financas', label: 'Finanças', icon: 'trending-up' },
   ];
-  return <Segmented value={moduloAtivo} onChange={trocar} options={options} />;
+  return <Segmented value={selecionado} onChange={trocar} options={options}
+    accessibilityLabel="Seletor de módulo: Tarefas ou Finanças" />;
 }

@@ -19,7 +19,7 @@ export default function FinancasLayout() {
   const { financasHabilitado, carregado } = useModulo();
 
   // Guard (RC-04): flag desligada ou falha fechada volta para Tarefas, sem revelar o módulo.
-  if (!carregado) return <Screen title="Finanças"><Loading /></Screen>;
+  if (!carregado) return <Screen title="Preparando seu espaço"><Loading /></Screen>;
   if (!financasHabilitado) return <Redirect href="/home" />;
 
   const screens: FinTab[] = [

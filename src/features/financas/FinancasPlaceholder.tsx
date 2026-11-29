@@ -17,7 +17,7 @@ export function FinancasPlaceholder({ title, detail }: { title: string; detail: 
       detail={detail}
       icon="trending-up"
       action={<Button title="Voltar para Tarefas" icon="arrow-left" variant="secondary"
-        onPress={() => { void selecionarModulo('tarefas').then(() => router.replace('/home')); }} />}
+        onPress={() => { void selecionarModulo('tarefas').then(() => router.replace('/home')).catch(() => undefined); }} />}
     />
   </Screen>;
 }

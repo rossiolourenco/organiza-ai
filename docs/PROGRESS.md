@@ -14,11 +14,11 @@ _Última atualização: 2026-11-29_
   financeiras reais (Fase 1).
 
 ## Em andamento
-- [ ] Nenhuma — próximo passo concreto: revisão do diff da F0-T04-mobile (reviewer + security-auditor), depois
-  commit/PR e primeira execução do `CI Mobile`.
+- [ ] Nenhuma — F0-T04-mobile commitada (`06f6822`) e com a **rodada 1 de revisão/auditoria corrigida** (próximo
+  passo: concluir a revisão, abrir PR e acompanhar a primeira execução do `CI Mobile`).
 
 ## Próximas tarefas
-1. Revisar e commitar a F0-T04-mobile (branch `fase/F0`); acompanhar a primeira execução do `CI Mobile`
+1. Concluir a revisão da F0-T04-mobile (branch `fase/F0`), abrir PR e acompanhar a primeira execução do `CI Mobile`
    (secret `DEV_STANDS_TOKEN` já criado).
 2. Publicar o 3.3.1 nas lojas (pré-requisito).
 3. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência fora do escopo da F0-T04**, registrada abaixo.
@@ -28,6 +28,7 @@ _Última atualização: 2026-11-29_
 | Data | Decisão | Registro |
 |---|---|---|
 | 2026-11-29 | F0-T04 mobile: seletor no cabeçalho via `Segmented`/`headerExtra`; guard em `/financas` redireciona para `/home`; serviço `financas.ts` com `modulos()` (timeout 5 s); preferência `organiza-modulo-ativo` | `docs/auto/DECISOES-F0.md` (D21–D29) |
+| 2026-11-29 | F0-T04 mobile (rodada 1 de revisão): leitura única por valores estáveis, corrida preferência×escolha, selecionado pela rota, acessibilidade do seletor, 401→`expire`, guard neutro | `docs/auto/DECISOES-F0.md` (D30–D39) |
 | 2026-11-28 | F0-T01 mobile: gate confere a tag do submódulo, `opencode.jsonc` substitui `opencode.json` e o CI faz checkout recursivo (validado localmente) | ADR-0002 (mobile) |
 | 2026-11-24 | Finanças na stack existente, monólito modular, lançamento 4.0 com feature flag | ADR-0002 (web) |
 | 2026-11-24 | Nomes em português | ADR-0004 (web) |
@@ -49,7 +50,11 @@ _Última atualização: 2026-11-29_
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
 - F0-T01-mobile: `npm run verify` full verde em 2026-11-28 (13 suítes, 59 testes; export Web/iOS/Android). Sem commit/push.
-- F0-T04-mobile: `npm run verify` full verde em 2026-11-29 (16 suítes, 72 testes — 13 novos em `modulos`, `moduloProvider` e `financas`; `navigation.test.tsx` intacto; export Web/iOS/Android). Commit local pendente de revisão.
-- No teste de navegação, o `fetch` mockado devolve `[]` para qualquer rota que não o login — o `lerModulos` trata corpo não-objeto como `financas=false`, sem quebrar o app.
+- F0-T04-mobile: commit `06f6822` (implementação) e commit de correções da rodada 1; `npm run verify` full verde em
+  2026-11-29 (16 suítes, 83 testes — 24 novos em `modulos`, `moduloProvider` e `financas`; `navigation.test.tsx`
+  mantido verde com o mock de `/api/modulos` refletindo o contrato normal; export Web/iOS/Android).
+- No teste de navegação, o `fetch` mockado devolve `{tarefas:true,financas:false}` para `/api/modulos`; o caso de
+  corpo inválido (falha fechada) é coberto em `tests/modulos.test.ts` (`lerModulos`).
+- Limitação aceita: dentro de Finanças > Perfil não há seletor/"Voltar" próprios (volta pela aba Resumo) — ver D38.
 - Primeira execução do `CI Mobile` pendente; o secret `DEV_STANDARDS_TOKEN` já existe no repositório.
 - O `../organiza-ai-web` não foi editado nesta tarefa.

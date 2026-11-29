@@ -189,17 +189,19 @@ export function Choices<T extends string>({ value, onChange, options }: {
     selected={option.value === value} onPress={() => onChange(option.value)} />)}</Row>;
 }
 
-export function Segmented<T extends string>({ value, onChange, options }: {
+export function Segmented<T extends string>({ value, onChange, options, accessibilityLabel }: {
   value: T; onChange: (value: T) => void; options: { value: T; label: string; icon?: Icon }[];
+  accessibilityLabel?: string;
 }) {
   const { colors } = useTheme();
-  return <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: colors.surfaceSecondary,
+  return <View accessibilityRole="tablist" accessibilityLabel={accessibilityLabel}
+    style={{ flexDirection: 'row', backgroundColor: colors.surfaceSecondary,
     borderRadius: tokens.radius.md, padding: 4, gap: 4 }}>
     {options.map(option => {
       const selected = option.value === value;
       return <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{ selected }}
         accessibilityLabel={option.label} onPress={() => onChange(option.value)}
-        style={{ flex: 1, minHeight: 42, borderRadius: tokens.radius.sm, alignItems: 'center', justifyContent: 'center',
+        style={{ flex: 1, minHeight: tokens.touch, borderRadius: tokens.radius.sm, alignItems: 'center', justifyContent: 'center',
           flexDirection: 'row', gap: 6, backgroundColor: selected ? colors.surface : 'transparent',
           ...(selected ? { shadowColor: colors.shadow, shadowOpacity: 0.18, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 } : {}) }}>
         {option.icon ? <Feather name={option.icon} size={15} color={selected ? colors.primary : colors.muted} /> : null}

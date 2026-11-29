@@ -70,11 +70,15 @@ test('flag desligada: seletor ausente e /financas volta para o Início', async (
   await screen.findByText('Seu dia, com mais intenção.');
 }, 15000);
 
-test('flag ligada: seletor aparece e leva à casca honesta (sem chamada financeira)', async () => {
+test('flag ligada: seletor aparece (grupo rotulado e estado selecionado) e leva à casca honesta', async () => {
   mockFetch(true);
   const navigation = renderRouter(routes, { initialUrl: '/home' });
   await screen.findByText('Seu dia, com mais intenção.');
   await screen.findByLabelText('Finanças');
+
+  expect(screen.getByLabelText('Seletor de módulo: Tarefas ou Finanças')).toBeTruthy();
+  expect(screen.getByLabelText('Tarefas').props.accessibilityState).toMatchObject({ selected: true });
+  expect(screen.getByLabelText('Finanças').props.accessibilityState).toMatchObject({ selected: false });
 
   fireEvent.press(screen.getByLabelText('Finanças'));
   await screen.findByText('Resumo chega em breve');
@@ -82,4 +86,66 @@ test('flag ligada: seletor aparece e leva à casca honesta (sem chamada financei
   expect(await AsyncStorage.getItem('organiza-modulo-ativo')).toBe('financas');
   // RC-06: a casca não consulta nenhum endpoint de Finanças.
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/financas'))).toBe(false);
+}, 15000);
+
+test('deep link /financas com preferência tarefas mostra Finanças selecionado', async () => {
+  mockFetch(true);
+  const navigation = renderRouter(routes, { initialUrl: '/financas' });
+  await screen.findByText('Resumo chega em breve');
+  expect(navigation.getPathname()).toContain('/financas');
+  expect(screen.getByLabelText('Finanças').props.accessibilityState).toMatchObject({ selected: true });
+  expect(screen.getByLabelText('Tarefas').props.accessibilityState).toMatchObject({ selected: false });
+}, 15000);
+
+test('carregando o guard não revela "Finanças" antes do redirect (flag desligada)', async () => {
+  let resolveModulos!: (r: { ok: boolean; status: number; json: () => Promise<unknown> }) => void;
+  fetchMock.mockImplementation((url: string) => {
+    if (url.endsWith('/modulos')) return new Promise(res => { resolveModulos = res; });
+    return Promise.resolve({ ok: true, status: 200, json: async () => url.endsWith('/login') ? user : [] });
+  });
+  const navigation = renderRouter(routes, { initialUrl: '/financas' });
+  await screen.findByText('Preparando seu espaço');
+  expect(screen.queryByText('Finanças')).toBeNull();
+  await act(async () => {
+    resolveModulos({ ok: true, status: 200, json: async () => ({ tarefas: true, financas: false }) });
+  });
+  await waitFor(() => expect(navigation.getPathname()).toBe('/home'));
+}, 15000);
+
+test('retomada: preferência financas + flag ligada abre Finanças ao cair na Home', async () => {
+  await AsyncStorage.setItem('organiza-modulo-ativo', 'financas');
+  mockFetch(true);
+  const navigation = renderRouter(routes, { initialUrl: '/home' });
+  await screen.findByText('Resumo chega em breve');
+  expect(navigation.getPathname()).toContain('/financas');
+}, 15000);
+
+test('não retoma Finanças com a flag desligada (fica na Home)', async () => {
+  await AsyncStorage.setItem('organiza-modulo-ativo', 'financas');
+  mockFetch(false);
+  const navigation = renderRouter(routes, { initialUrl: '/home' });
+  await screen.findByText('Seu dia, com mais intenção.');
+  expect(navigation.getPathname()).toBe('/home');
+}, 15000);
+
+test('abas de Finanças existem e Voltar para Tarefas grava a preferência', async () => {
+  mockFetch(true);
+  const navigation = renderRouter(routes, { initialUrl: '/home' });
+  await screen.findByText('Seu dia, com mais intenção.');
+  fireEvent.press(screen.getByLabelText('Finanças'));
+  await screen.findByText('Resumo chega em breve');
+
+  for (const label of ['Resumo — aba', 'Lançamentos — aba', 'Lançamento rápido — aba', 'Planejar — aba', 'Perfil — aba']) {
+    expect(screen.getByLabelText(label)).toBeTruthy();
+  }
+
+  fireEvent.press(screen.getByLabelText('Voltar para Tarefas'));
+  await waitFor(() => expect(navigation.getPathname()).toBe('/home'));
+  expect(await AsyncStorage.getItem('organiza-modulo-ativo')).toBe('tarefas');
+}, 15000);
+
+test('/financas/perfil reaproveita a tela existente', async () => {
+  mockFetch(true);
+  renderRouter(routes, { initialUrl: '/financas/perfil' });
+  await screen.findByText('Seu espaço.');
 }, 15000);

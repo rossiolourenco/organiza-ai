@@ -73,3 +73,71 @@
   sempre `true` e não controla o menu.
 - **Escolha:** só `modulos()` no serviço; nenhuma chamada a `/api/financas/**` nem `Idempotency-Key`.
 - **Motivo:** escopo da F0-T04 (casca), respeitando "nenhuma dependência nova" e "nenhum cálculo financeiro".
+
+---
+
+## Correções da rodada 1 (revisão/auditoria)
+
+### D30 — Leitura única por sessão (RC-03), sem refazer em `updateProfile`
+
+- **Contexto:** o efeito dependia do **objeto** `session`; `updateProfile` (AuthProvider) cria novo objeto com o mesmo
+  `id/server/token`, o que refazia a chamada a `/api/modulos`.
+- **Escolha:** depender de valores primitivos estáveis (`session?.server`, `session?.token`, `session?.id`).
+- **Motivo:** `nome`/`email` mudam sem mudar a identidade da sessão; a chave estável evita a releitura.
+
+### D31 — Corrida preferência × escolha explícita
+
+- **Contexto:** a leitura assíncrona de `AsyncStorage` podia resolver depois do toque no seletor e sobrescrever a escolha.
+- **Escolha:** ref `escolheu` marcado em `selecionarModulo`; a resolução tardia do `getItem` (sucesso ou falha) só aplica
+  a preferência se o usuário ainda não escolheu.
+- **Motivo:** a escolha explícita do usuário vence a leitura inicial.
+
+### D32 — Retomada só com a Home em foco e uma vez por montagem
+
+- **Escolha:** o efeito de retomada no `DashboardScreen` exige `usePathname() === '/home'` e é guardado por `retomou` (ref).
+- **Motivo:** não redireciona quando o Início está em segundo plano (ex.: deep link em `/financas`).
+
+### D33 — Selecionado do seletor derivado da rota (RC-07)
+
+- **Contexto:** deep link/restauração em `/financas` com preferência `tarefas` mostrava "Tarefas" selecionado.
+- **Escolha:** `ModuloSeletor` deriva `selecionado` de `pathname.startsWith('/financas')`.
+- **Motivo:** a rota atual reflete o módulo visível, independente da preferência salva.
+
+### D34 — Acessibilidade do `Segmented` (RC-07)
+
+- **Escolha:** `Segmented` aceita `accessibilityLabel` opcional (rótulo de grupo) e o alvo de toque subiu de 42 px para
+  `tokens.touch` (48 px). Chamadores existentes não mudam (o rótulo é opcional).
+- **Motivo:** grupo rotulado + alvo de 48 px; a mudança de altura é mínima e usa o próprio padrão do design system.
+
+### D35 — 401 encerra a sessão (falha fechada preservada)
+
+- **Escolha:** no `ModuloProvider`, `ApiError.status === 401` chama `expire(token)` e continua com `financas=false`.
+- **Motivo:** mesmo comportamento das demais chamadas (`Api.call`); sem deixar de falhar fechado.
+
+### D36 — Guard com carregamento neutro
+
+- **Escolha:** o `_layout` de Finanças usa `Screen title="Preparando seu espaço"` (sem "Finanças") enquanto `!carregado`.
+- **Motivo:** não revelar o módulo durante a leitura com a flag desligada (RC-04).
+
+### D37 — Rejeição de navegação tratada
+
+- **Escolha:** encadeamentos `selecionarModulo(...).then(() => router.replace(...)).catch(() => undefined)` no seletor e
+  no placeholder; a resposta em voo do efeito é descartada via `mounted` (sem abort explícito do `fetch`, que já tem
+  timeout próprio de 5 s).
+- **Motivo:** não propagar rejeição de navegação nem atualizar estado após desmontar.
+
+### D38 — Limitação aceita: Perfil dentro de Finanças
+
+- **Contexto:** a aba Perfil de Finanças reaproveita `ProfileScreen` (ADR-0003); ela não tem seletor nem "Voltar" próprios.
+- **Escolha aceita:** a volta ao módulo Tarefas se dá pela aba Resumo (que tem o seletor) ou pelo seletor no Início.
+  Inserir o seletor no `ProfileScreen` tocaria a tela de Tarefas, o que a ADR-0003 proíbe (só é permitido inserir o
+  seletor no cabeçalho do Início de cada módulo).
+- **Motivo:** menor mudança e preservação das telas de Tarefas; a limitação é documentada, não silenciada.
+
+### D39 — Sem `cache:'no-store'` no cliente
+
+- **Contexto:** `request()` usa `fetch` sem opção de cache; a leitura de `/api/modulos` é única por sessão e fica só em
+  memória (RC-03).
+- **Escolha:** não adicionar `cache:'no-store'` no cliente; o controle de cache da resposta fica com o backend.
+- **Motivo:** o cache em memória já é descartado ao sair da área autenticada; forçar `no-store` no cliente seria
+  redundante e inconsistente entre as plataformas (RN/Web).
