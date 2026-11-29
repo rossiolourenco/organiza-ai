@@ -29,3 +29,25 @@
   (critério de escalonamento; ver O1). Sem dependência nova, sem migration, sem cálculo financeiro.
 - **Registro no web:** `docs/financas/ROADMAP-4.0.md` F0-T04 ✅ e `docs/PROGRESS.md` com a entrada da `-mobile`
   (sem commit no `organiza-ai-web`).
+
+## F0-T08-mobile — dinheiro, data e Problem Details ✅ (2026-11-29)
+
+- **Risco:** sim (dinheiro/centavos e leitura de erro do servidor).
+- **Spec:** `../organiza-ai-web/docs/specs/F0-T08-dinheiro-e-data.md` (Aprovada; RF/RC/CA, §5, §9 mobile).
+  Implementação web usada como referência de semântica.
+- **Commits:** `b14ea6b` (entrega) e `b1cbdc7` (rodada 1 de revisão/auditoria + regressões).
+  O executor ficou **sem `shell`** nesta sessão: eu rodei typecheck/lint/test/verify e fiz os commits.
+- **Entregue:** `src/domain/financas/{dinheiro,data,problema-api}.ts`; `src/services/problem-details.ts` (parser
+  genérico de Problem Details, único, sem acoplar `api.ts` ao módulo Finanças); `CampoDinheiro`/`CampoData` em
+  `src/features/financas/`; `ApiError.code/campos` e `request()` lendo `message`/`code`/`errors[]` **só em 4xx**
+  (5xx/3xx/rede genéricos, `detail` nunca lido).
+- **Revisão:** rodada 1 **reprovada** por 2 bugs altos — selecionar tudo + digitar no `CampoDinheiro` virava
+  colagem (valor 100×) e o primeiro Backspace no `CampoData` apagava texto/modelo. Corrigidos com classificação
+  por edição de 1 caractere + `onSelectionChange` e ref `valorEmitido`. Rodada 2 **aprovada**; `security-auditor`
+  **sem bloqueante/alto** nas duas rodadas.
+- **Gate:** `npm run verify` full **verde** pelo orquestrador — **172 testes / 21 suítes**, typecheck, lint e
+  export Web/iOS/Android.
+- **Residuais (não bloqueantes, para F1/F0-T09):** corpo de 5xx ainda lido por completo em `request()`; teto de
+  itens inválidos em `errors[]`; `code`/`campos` também em 401/403/404; `normalizeServer` morto aceitando HTTP/IP;
+  moeda sem allowlist (paridade com o web); sem pinning (R14).
+- **Registro no web:** `docs/financas/ROADMAP-4.0.md` F0-T08 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit).
