@@ -11,6 +11,9 @@ permissions:
 
   - { action: edit, resource: "*", effect: allow }
   - { action: edit, resource: "*organiza-ai-web*", effect: deny }
+  # Modo Desktop: o orquestrador do app registra as partes -mobile no roadmap e no PROGRESS do web (sem commit lá)
+  - { action: edit, resource: "*organiza-ai-web/docs/financas/ROADMAP-4.0.md", effect: allow }
+  - { action: edit, resource: "*organiza-ai-web/docs/PROGRESS.md", effect: allow }
   - { action: edit, resource: "*.env", effect: deny }
   - { action: edit, resource: "*.env.*", effect: deny }
   - { action: edit, resource: "*opencode.json*", effect: deny }
@@ -33,6 +36,8 @@ permissions:
   - { action: shell, resource: "git branch --show-current", effect: allow }
   - { action: shell, resource: "git rev-parse*", effect: allow }
   - { action: shell, resource: "git add *", effect: allow }
+  - { action: shell, resource: "git switch fase/*", effect: allow }
+  - { action: shell, resource: "git switch -c fase/*", effect: allow }
   - { action: shell, resource: "git commit *", effect: allow }
   - { action: shell, resource: "ls*", effect: allow }
   - { action: shell, resource: "pwd", effect: allow }

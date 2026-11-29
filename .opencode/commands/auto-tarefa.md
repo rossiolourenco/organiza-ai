@@ -10,7 +10,7 @@ Branch atual:
 
 Siga a seção **"Modo autônomo"** do `AGENTS.md`. Não pergunte nada a ninguém. Etapas:
 
-0. A branch precisa ser `feature/$ARGUMENTS`; a spec `../organiza-ai-web/docs/specs/<tarefa>-*.md` precisa estar
+0. A branch precisa ser `feature/$ARGUMENTS` (modo script) ou `fase/<fase>` (modo Desktop; aí pule a etapa 4, que o orquestrador faz); a spec `../organiza-ai-web/docs/specs/<tarefa>-*.md` precisa estar
    "Aprovada" e a parte `-api` concluída no roadmap web. Se algo faltar, grave o bloqueio e pare.
 1. **Plano.** Siga os passos 2 a 4 de `.opencode/commands/feature.md`; grave o plano em `.auto/plano.md`. Não espere aprovação.
 2. **Implementação** em passos, com testes (Jest) após cada passo, usando o contrato da seção 8 da spec.
