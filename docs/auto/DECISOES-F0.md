@@ -1,7 +1,9 @@
-# Decisões — F0-T04-mobile (seletor de módulo Tarefas | Finanças)
+# Decisões — Fase F0 (modo autônomo, app `organiza-ai`)
 
-> Contexto, opções e escolha das decisões da parte mobile. A parte web (`-web`) registrou D10–D20 no
-> repositório `organiza-ai-web` (spec §11); aqui ficam as decisões específicas do app.
+> Contexto, opções e escolha das decisões das partes `-mobile` da Fase F0. A parte web (`-web`) registrou
+> D10–D20 e D59–D72 no repositório `organiza-ai-web`; aqui ficam as decisões específicas do app.
+> Seções por sub-tarefa: **F0-T04-mobile** (D21–D41), depois F0-T08-mobile e F0-T09-mobile.
+> Decisões do orquestrador (não do executor) usam o prefixo `O`.
 
 ## D21 — Serviço de módulos em `src/services/financas.ts`
 
@@ -159,3 +161,38 @@
   compartilhado.
 - **Motivo:** melhoria única e coerente com o design system (48 px); a diferença de altura é mínima e não altera
   comportamento funcional das telas de Tarefas.
+
+## Decisões do orquestrador
+
+### O1 — Upgrade do Expo SDK não entra na F0-T04-mobile
+
+- **Contexto:** o `ROADMAP-4.0.md` (dívidas) e o `docs/PROGRESS.md` pedem o upgrade do Expo SDK (advisories de DoS,
+  P0 do 3.4) "antes da F0-T04 no mobile"; a seção "Modo autônomo" do `AGENTS.md` trata upgrade do Expo/`npx expo
+  install` como critério de escalonamento (o agente não faz).
+- **Opções:** (a) bloquear a fase inteira até o dono subir o SDK; (b) executar a F0-T04-mobile no SDK 54 (versão
+  atual) e manter o upgrade como pendência explícita do dono.
+- **Escolha:** (b).
+- **Motivo:** a spec `F0-T04-seletor-de-modulo.md` é a autoridade da sub-tarefa e lista como dependências apenas
+  F0-T03 ✅ e F0-T02 ✅ — não o upgrade. A dívida é de plataforma/segurança da publicação (3.4), não requisito
+  funcional do seletor; executar a parte no SDK 54 não cria dependência, permissão nem exposição nova e não piora os
+  advisories já existentes. O upgrade continua **P0 do dono** e está registrado no `docs/PROGRESS.md`; bloqueá-lo
+  pararia toda a Fase 0 sem ganho de segurança. Se o dono quiser a ordem estrita, basta rodar o upgrade entre as
+  fases e repetir o gate.
+
+### O2 — Risco e revisão da F0-T04-mobile
+
+- **Contexto:** a sub-tarefa mexe em navegação/telas existentes de Tarefas, consome um contrato novo da API e lida com
+  sessão/preferência local — enquadra-se nos critérios de risco do `AGENTS.md`.
+- **Escolha:** tratada como **risco** (modelo `deepseek-v4-pro`): `reviewer` + `security-auditor` sem achado
+  bloqueante/alto, duas rodadas de correção (navegação/preferência/acessibilidade/401 e persistência ao tocar no
+  módulo já selecionado), gate `npm run verify` completo rodado pelo orquestrador nas duas versões (83 → 85 testes).
+- **Motivo:** o modelo de risco + auditoria substitui a aprovação humana no modo autônomo; os achados médios/baixos
+  foram corrigidos porque tocavam critérios da spec (RC-03, RC-04, RC-07, CA6/CA7/CA10), não apenas estilo.
+
+### O3 — Registro no repositório web sem commit
+
+- **Escolha:** `docs/financas/ROADMAP-4.0.md` (F0-T04 ✅) e `docs/PROGRESS.md` (entrada da `-mobile`) foram
+  atualizados **sem commit** no `organiza-ai-web`, como manda o modo Desktop; o dono commita ao fechar a fase.
+- **Motivo:** o repositório web é somente leitura para o executor e o orquestrador só pode tocar esses dois arquivos;
+  o commit do web é do dono (`AUTOMACAO.md`, "Fechar a fase").
+
