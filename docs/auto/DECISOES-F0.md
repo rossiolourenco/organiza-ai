@@ -456,10 +456,12 @@
 
 - **Contexto:** o `setItemAsync` de `sessionStorage.ts:18` não passa `keychainAccessible`; o padrão do
   `expo-secure-store` é `WHEN_UNLOCKED` (`node_modules/expo-secure-store/src/SecureStore.ts:94`), que pode migrar o
-  token em backup/restauração do iOS. O plugin do SecureStore exclui suas entradas do Auto Backup no Android. Além
-  disso, `organiza.settings.v1`, `organiza.plan.v1:<server>:<id>` e `organiza.focus.v2:<server>:<id>` ficam em
-  `AsyncStorage` após logout/exclusão (`SettingsProvider.tsx:43-44`, `FocusProvider.tsx:17`; `AuthProvider.clear`
-  só apaga a sessão) e o Android tem Auto Backup.
+  token em backup/restauração do iOS. No Android, as regras do plugin incluem só `sharedpref` e excluem o SecureStore;
+  o SQLite `RKStorage` do AsyncStorage não entra nesse backup (confirmar no manifest gerado). No iOS, o AsyncStorage
+  fica em `Application Support` e **entra no backup iCloud por padrão** — vetor real (`NSURLIsExcludedFromBackupKey`
+  ou plugin + teste, se for excluir). Além disso, `organiza.settings.v1`, `organiza.plan.v1:<server>:<id>` e
+  `organiza.focus.v2:<server>:<id>` ficam em `AsyncStorage` após logout/exclusão (`SettingsProvider.tsx:43-44`,
+  `FocusProvider.tsx:17`; `AuthProvider.clear` só apaga a sessão).
 - **Escolha:** registrar **SM11/RA5** (backup do token; decisão `WHEN_UNLOCKED_THIS_DEVICE_ONLY`/`requireAuthentication`
   na F1-T01-mobile) e **SM12/RA6** (caches LGPD; decisão de limpeza/base legal com F1/LGPD, teste e RIPD).
 - **Motivo:** são riscos reais e não cobertos por SM4/RA2, que falam apenas da preferência de módulo.
@@ -468,8 +470,10 @@
 
 - **No-store/cache (A5):** o `AutorizacaoFilter` do web responde `Cache-Control: no-store`; o app não tem teste de
   cache HTTP nativo — registrado em M2/F1.
-- **ATS (A12):** trocado "não há `NSAppTransportSecurity`" por "sem exceção ATS customizada no `app.json`; o projeto
-  iOS gerado usa o padrão do Expo (`NSAllowsArbitraryLoads=false`)".
+- **ATS (A12):** o `app.json` **não declara** exceção ATS customizada; o **ATS efetivo do prebuild não foi verificado
+  neste repositório** (o `ios/` não é versionado) — confirmar no checklist do build assinado 3.4 e, se necessário,
+  fixar `NSAllowsArbitraryLoads=false` via `ios.infoPlist`. A conclusão de segurança não muda: `config.ts` só usa
+  HTTPS oficial e recusa HTTP remoto.
 - **R10/preferência local (A6):** SM13 registra que a flag é UX, não autorização; os testes
   `tests/financas.test.tsx`/`tests/moduloProvider.test.tsx` provam que a preferência não abre o módulo com a flag
   desligada; o servidor deve responder 404/403 (R10 do web).
