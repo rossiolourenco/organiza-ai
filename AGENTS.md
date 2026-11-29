@@ -43,9 +43,22 @@ npm run export            # bundles Web/Android/iOS
 ## Fluxo de trabalho (dev-standards v2)
 
 1. Ler `docs/PROGRESS.md`; a spec da tarefa está em `../organiza-ai-web/docs/specs/<ID>-*.md` (sub-tarefa `<ID>-mobile`, feita depois da `-api`).
-2. `/feature <ID>-mobile` → plano aprovado **sempre** → implementação em passos → gate → `/review` → `/wrap-up`.
+2. `/feature <ID>-mobile` → plano (**aprovação obrigatória só em tarefa de risco** — ver seção abaixo) → implementação em passos → gate → `/review` → `/wrap-up`.
 3. Carregar `ds-*` + `organiza-financas-mobile` (e `ds-financial` + `organiza-financas-dominio` para formatação de valores).
 4. Nunca commit, push, build de loja ou publicação. Nunca ler `.env`.
+
+## Quando o plano precisa da sua aprovação
+
+**Tarefa de risco → apresentar o plano e ESPERAR aprovação.** É de risco se tocar qualquer um destes itens:
+- valores e dinheiro (formatação, conversão para centavos, envio de lançamentos, `Idempotency-Key`);
+- sessão, autenticação, SecureStore, dados pessoais, exclusão de conta;
+- contrato com a API (novos endpoints consumidos, tipos de request/response, leitura de Problem Details);
+- navegação e telas existentes do módulo Tarefas (risco de regressão), deep links;
+- dependência nova, upgrade do Expo, permissões do app, configuração do agente, gate, CI ou EAS.
+
+**Demais tarefas → mostrar um resumo curto do plano e implementar direto**, sem esperar: telas e componentes de
+Finanças que só consomem contratos já aprovados, textos, estilos, testes, documentação e refatoração local sem
+mudança de comportamento. **Na dúvida, trate como risco.** O gate, os testes e o `/review` continuam obrigatórios.
 
 ## Qualidade
 
