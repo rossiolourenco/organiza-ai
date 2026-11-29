@@ -51,3 +51,29 @@
   itens inválidos em `errors[]`; `code`/`campos` também em 401/403/404; `normalizeServer` morto aceitando HTTP/IP;
   moeda sem allowlist (paridade com o web); sem pinning (R14).
 - **Registro no web:** `docs/financas/ROADMAP-4.0.md` F0-T08 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit).
+
+## F0-T09-mobile — assinatura da seção Mobile do threat model ✅ (2026-11-29)
+
+- **Risco:** não (documentação; nenhum código de produção alterado).
+- **Spec:** `../organiza-ai-web/docs/specs/F0-T09-threat-model.md` (RF-09/RF-10, RC-02..RC-05, CA7/CA8); documento
+  revisado: `../organiza-ai-web/docs/financas/THREAT-MODEL.md` §8.
+- **Commits:** `4c56f67` (assinatura), `2278608` (correções após a auditoria) e `d88ba88` (precisão final).
+- **Entregue:** `docs/financas/THREAT-MODEL-MOBILE.md` — M1–M10 reclassificados contra o código/testes (nenhum
+  `Mitigado` sem prova; M1/M10 `Parcial`), SM1–SM14, riscos aceitos R14 + RA1–RA7 com "revisar em", lacunas de
+  teste com fase dona, itens do dono e regra de manutenção. `LEIA-ME.md` indexa o documento.
+- **Revisão/auditoria:** `reviewer` aprovado com ressalvas nas duas rodadas; `security-auditor` deu **achado alto**
+  na rodada 1 (M1 `Mitigado` falso para 401 em chamadas diretas) — resolvido tornando a assinatura verdadeira
+  (M1/M10 → `Parcial`, SM10–SM14) e, na rodada 2, **sem achado bloqueante/alto**. A correção do **código** (401 nas
+  chamadas diretas, backup do token, caches locais/LGPD, guarda de build) ficou com F1-T01-mobile/3.4/LGPD.
+- **Gate:** `npm run verify` full **verde** pelo orquestrador nos três commits — 21 suítes/172 testes, typecheck,
+  lint e export Web/iOS/Android.
+- **Limitação registrada:** o §8 do `THREAT-MODEL.md` do web continua marcado como pendente; o dono deve linkar
+  `docs/financas/THREAT-MODEL-MOBILE.md`, ratificar a linha R14 ("Não — F0-T09-mobile" × "Sim (aceito)") e fazer a
+  revisão humana antes do release 4.0.
+- **Registro no web:** `docs/financas/ROADMAP-4.0.md` F0-T09 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit).
+
+## Fim da fase F0 (app)
+
+As três partes `-mobile` da Fase 0 (F0-T04, F0-T08 e F0-T09) estão concluídas na branch `fase/F0`: **172 testes** e
+`npm run verify` full verdes; nenhum arquivo protegido (`AGENTS.md`, `opencode.json*`, `.opencode/`, `.github/`,
+`package.json`, `app.json`, `eas.json`, `.env`) foi alterado e nenhum push/PR/merge foi feito pelo agente.
