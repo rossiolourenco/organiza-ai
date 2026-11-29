@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 import {
   Badge, Button, EmptyState, FloatingActionButton, IconButton, Label, MetricCard, PremiumCard, Progress,
@@ -11,6 +11,8 @@ import { useAuth } from '../../state/AuthProvider';
 import { useData } from '../../state/DataProvider';
 import { useFocus } from '../../state/FocusProvider';
 import { useSettings } from '../../state/SettingsProvider';
+import { useModulo } from '../../state/ModuloProvider';
+import { ModuloSeletor } from '../financas/ModuloSeletor';
 import { analytics, isDueToday, sortTasks } from '../../domain/tasks';
 import { dayKey, formatLongDate } from '../../domain/dates';
 import { focusMinutes } from '../../domain/focus';
@@ -25,14 +27,25 @@ export default function DashboardScreen() {
   const { tasks, habits, habitsAvailable, loading, loaded, refresh, mutate, busy } = useData();
   const { state } = useFocus();
   const { settings, plans, acceptPlan, dismissSuggestion } = useSettings();
+  const { moduloAtivo, carregado } = useModulo();
   const { colors } = useTheme();
   const router = useRouter();
+  const pathname = usePathname();
   const today = dayKey();
   const a = analytics(tasks, today);
   const minutes = focusMinutes(state.sessions, today);
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
   const firstName = session?.nome.split(' ')[0] || 'você';
+
+  // Retomada (RF-07): último módulo Finanças é retomado uma vez ao cair no Início, só com a Home em foco e a flag ligada.
+  const retomou = useRef(false);
+  useEffect(() => {
+    if (carregado && !retomou.current && moduloAtivo === 'financas' && pathname === '/home') {
+      retomou.current = true;
+      router.replace('/financas');
+    }
+  }, [carregado, moduloAtivo, pathname, router]);
 
   const plan = useMemo(() => planDay(tasks, today, settings.availabilityMinutes), [tasks, today, settings.availabilityMinutes]);
   const accepted = plans.accepted[today] || [];
@@ -51,7 +64,8 @@ export default function DashboardScreen() {
   };
 
   if (!loaded) {
-    return <Screen title={`${greeting}, ${firstName}.`} subtitle="Preparando sua visão do dia.">
+    return <Screen title={`${greeting}, ${firstName}.`} subtitle="Preparando sua visão do dia."
+      headerExtra={<ModuloSeletor />}>
       <DataFeedback /><EmptyState title="Organizando seu dia" detail="Carregando tarefas, categorias e hábitos." icon="loader" />
     </Screen>;
   }
@@ -61,6 +75,7 @@ export default function DashboardScreen() {
     subtitle={formatLongDate(today)}
     refreshing={loading} onRefresh={() => { void refresh(); }}
     action={<IconButton icon="settings" label="Abrir perfil e preferências" onPress={() => router.push('/perfil')} />}
+    headerExtra={<ModuloSeletor />}
     fab={<FloatingActionButton label="Nova tarefa" onPress={() => router.push('/novaTarefa')} bottom={16} />}>
     <DataFeedback />
 

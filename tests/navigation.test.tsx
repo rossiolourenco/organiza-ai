@@ -34,7 +34,9 @@ beforeEach(() => {
   jest.mocked(sessionStorage.read).mockResolvedValue(null);
   global.fetch = fetchMock;
   fetchMock.mockReset().mockImplementation(async (url: string) => ({
-    ok: true, status: 200, json: async () => url.endsWith('/login') ? user : [],
+    ok: true, status: 200,
+    json: async () => url.endsWith('/login') ? user
+      : url.endsWith('/modulos') ? { tarefas: true, financas: false } : [],
   }));
 });
 test('login real da interface protege rotas e abre as cinco áreas', async () => {

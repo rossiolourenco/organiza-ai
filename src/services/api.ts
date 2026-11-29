@@ -1,7 +1,13 @@
 import { Category, FocoSession, Habit, HabitInput, Planejamento, PlanejamentoItem, Session, Task, TaskInput } from '../types/models';
+import { lerCampos, lerCode, limparTexto } from './problem-details';
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(
+    message: string,
+    public status: number,
+    public code?: string,
+    public campos?: Record<string, string>,
+  ) { super(message); }
 }
 export function normalizeServer(value: string): string {
   const raw = value.trim();
@@ -13,9 +19,9 @@ export function normalizeServer(value: string): string {
   if (!/^https?:\/\//i.test(raw) && !url.port) url.port = '8080';
   return url.origin;
 }
-export async function request<T>(server: string, path: string, options: RequestInit = {}, token?: string): Promise<T> {
+export async function request<T>(server: string, path: string, options: RequestInit = {}, token?: string, timeoutMs = 10000): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${server}/api${path}`, {
       ...options, signal: controller.signal,
@@ -24,14 +30,24 @@ export async function request<T>(server: string, path: string, options: RequestI
     });
     if (!response.ok) {
       let message = `Não foi possível realizar a operação (HTTP ${response.status}).`;
+      let code: string | undefined;
+      let campos: Record<string, string> | undefined;
       try {
         const body = await response.json();
-        if (typeof body.message === 'string') message = body.message;
+        // Problem Details (ADR-0007): message/code/errors[] só são lidos em 4xx de verdade, sanitizados/limitados.
+        // 5xx/rede/1xx-2xx-3xx nunca expõem o corpo (message genérica); `detail` nunca é lido.
+        if (response.status >= 400 && response.status < 500) {
+          const mensagem = limparTexto(typeof body === 'object' && body !== null ? (body as { message?: unknown }).message : undefined);
+          if (mensagem) message = mensagem;
+          code = lerCode(body);
+          const lidos = lerCampos(typeof body === 'object' && body !== null ? (body as { errors?: unknown }).errors : undefined);
+          if (Object.keys(lidos).length > 0) campos = lidos;
+        }
       } catch { /* Respostas vazias/HTML não são apresentadas como mensagens confiáveis. */ }
       if (response.status === 401) message = token ? 'Sessão expirada. Entre novamente.' : 'E-mail ou senha incorretos.';
       if (response.status === 403) message = 'Você não tem acesso a este recurso.';
       if (response.status === 404) message = 'Registro não encontrado. Atualize a lista.';
-      throw new ApiError(message, response.status);
+      throw new ApiError(message, response.status, code, campos);
     }
     return response.status === 204 ? undefined as T : await response.json() as T;
   } catch (error) {

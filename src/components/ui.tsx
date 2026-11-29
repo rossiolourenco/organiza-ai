@@ -189,17 +189,19 @@ export function Choices<T extends string>({ value, onChange, options }: {
     selected={option.value === value} onPress={() => onChange(option.value)} />)}</Row>;
 }
 
-export function Segmented<T extends string>({ value, onChange, options }: {
+export function Segmented<T extends string>({ value, onChange, options, accessibilityLabel }: {
   value: T; onChange: (value: T) => void; options: { value: T; label: string; icon?: Icon }[];
+  accessibilityLabel?: string;
 }) {
   const { colors } = useTheme();
-  return <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: colors.surfaceSecondary,
+  return <View accessibilityRole="tablist" accessibilityLabel={accessibilityLabel}
+    style={{ flexDirection: 'row', backgroundColor: colors.surfaceSecondary,
     borderRadius: tokens.radius.md, padding: 4, gap: 4 }}>
     {options.map(option => {
       const selected = option.value === value;
       return <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{ selected }}
         accessibilityLabel={option.label} onPress={() => onChange(option.value)}
-        style={{ flex: 1, minHeight: 42, borderRadius: tokens.radius.sm, alignItems: 'center', justifyContent: 'center',
+        style={{ flex: 1, minHeight: tokens.touch, borderRadius: tokens.radius.sm, alignItems: 'center', justifyContent: 'center',
           flexDirection: 'row', gap: 6, backgroundColor: selected ? colors.surface : 'transparent',
           ...(selected ? { shadowColor: colors.shadow, shadowOpacity: 0.18, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 } : {}) }}>
         {option.icon ? <Feather name={option.icon} size={15} color={selected ? colors.primary : colors.muted} /> : null}
@@ -547,8 +549,9 @@ export const DateField = DateSelector;
 
 /* ------------------------------- estrutura -------------------------------- */
 
-export function AppHeader({ title, subtitle, action, onBack, eyebrow }: {
+export function AppHeader({ title, subtitle, action, onBack, eyebrow, headerExtra }: {
   title: string; subtitle?: string; action?: React.ReactNode; onBack?: () => void; eyebrow?: string;
+  headerExtra?: React.ReactNode;
 }) {
   const { colors } = useTheme();
   return <View style={{ gap: tokens.space.sm, marginBottom: tokens.space.xs }}>
@@ -565,14 +568,16 @@ export function AppHeader({ title, subtitle, action, onBack, eyebrow }: {
       </Row>
       {action}
     </Row>
+    {headerExtra}
   </View>;
 }
 
 export function Screen({ children, title, subtitle, refreshing, onRefresh, action, onBack, eyebrow,
-  scroll = true, header = true, fab, fabBottom, contentStyle }: React.PropsWithChildren<{
+  scroll = true, header = true, fab, fabBottom, contentStyle, headerExtra }: React.PropsWithChildren<{
   title: string; subtitle?: string; refreshing?: boolean; onRefresh?: () => void;
   action?: React.ReactNode; onBack?: () => void; eyebrow?: string; scroll?: boolean;
   header?: boolean; fab?: React.ReactNode; fabBottom?: number; contentStyle?: ViewStyle;
+  headerExtra?: React.ReactNode;
 }>) {
   const { colors } = useTheme();
   return <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: colors.background }}>
@@ -581,10 +586,12 @@ export function Screen({ children, title, subtitle, refreshing, onRefresh, actio
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh}
           tintColor={colors.primary} colors={[colors.primary]} /> : undefined}
         contentContainerStyle={[styles.screen, contentStyle]}>
-        {header && <AppHeader title={title} subtitle={subtitle} action={action} onBack={onBack} eyebrow={eyebrow} />}
+        {header && <AppHeader title={title} subtitle={subtitle} action={action} onBack={onBack} eyebrow={eyebrow}
+          headerExtra={headerExtra} />}
         {children}
       </ScrollView> : <View style={[styles.screen, { flex: 1 }, contentStyle]}>
-        {header && <AppHeader title={title} subtitle={subtitle} action={action} onBack={onBack} eyebrow={eyebrow} />}
+        {header && <AppHeader title={title} subtitle={subtitle} action={action} onBack={onBack} eyebrow={eyebrow}
+          headerExtra={headerExtra} />}
         {children}
       </View>}
       {fab}
