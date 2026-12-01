@@ -96,6 +96,8 @@ function lancamento(campos: Partial<LancamentoFinanceiro> = {}): LancamentoFinan
     pagoEm: '2026-11-30',
     contaId: 12,
     categoriaId: 34,
+    grupoTransferenciaId: null,
+    direcaoTransferencia: null,
     observacao: 'Restaurante',
     versao: 0,
     criadoEm: '2026-11-29T15:04:05.123456Z',
@@ -335,13 +337,13 @@ describe('LancamentosScreen — lista', () => {
     expect(chamadas).toBe(2);
   });
 
-  it('falha fechada com mensagem explícita para transferência/ajuste criado no web (D35)', async () => {
+  it('falha fechada com mensagem explícita apenas para ajuste criado no web (D35/D44)', async () => {
     let chamadas = 0;
     comModulos(async (url) => {
       if (url.endsWith('/api/financas/lancamentos')) {
         chamadas += 1;
         if (chamadas === 1) {
-          return resposta([almoco, { ...almoco, id: 99, tipo: 'TRANSFERENCIA' }]);
+          return resposta([almoco, { ...almoco, id: 99, tipo: 'AJUSTE' }]);
         }
         return resposta([almoco]);
       }
@@ -351,7 +353,7 @@ describe('LancamentosScreen — lista', () => {
     renderLancamentos();
 
     await screen.findByText(
-      'Esta versão do app ainda não exibe transferências ou ajustes. '
+      'Esta versão do app ainda não exibe ajustes. '
       + 'Atualize o app para ver todos os lançamentos.');
     expect(screen.queryByText('Almoço')).toBeNull();
     fireEvent.press(screen.getByLabelText('Tentar novamente'));

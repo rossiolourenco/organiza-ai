@@ -7,24 +7,27 @@ _Última atualização: 2026-12-01_
 
 ## Estado atual
 - Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile, F0-T08-mobile,
-  F0-T09-mobile, F1-T01-mobile, F1-T02-mobile e F1-T03-mobile concluídas** (seletor/casca com flag e preferência
-  local; dinheiro em centavos, data sem fuso, Problem Details e os campos `CampoDinheiro`/`CampoData`; **Contas
-  financeiras**; **Categorias financeiras** em dois níveis com conjunto padrão; **Lançamentos** de receita/despesa
-  com pago/pendente por `pagoEm`). Falta fechar a F0 no web (linkar a assinatura no §8) e abrir o PR.
+  F0-T09-mobile, F1-T01-mobile, F1-T02-mobile, F1-T03-mobile e F1-T04-mobile concluídas** (seletor/casca com flag
+  e preferência local; dinheiro em centavos, data sem fuso, Problem Details e os campos
+  `CampoDinheiro`/`CampoData`; **Contas financeiras**; **Categorias financeiras** em dois níveis com conjunto
+  padrão; **Lançamentos** de receita/despesa com pago/pendente por `pagoEm`; **Transferências** entre contas como
+  uma linha neutra, editáveis/excluíveis pelo `grupoId`). Falta fechar a F0 no web (linkar a assinatura no §8) e
+  abrir o PR.
 - Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
   módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho; Finanças >
   Planejar abre as telas de Contas e Categorias (rotas ocultas, sem aba nova) e a aba **Lançamentos** lista, cria,
-  edita e exclui receitas/despesas com `Idempotency-Key`, `versao`, aviso de RN-014 e pago/pendente.
+  edita e exclui receitas/despesas e transferências (as duas pernas em uma linha) com `Idempotency-Key`, `versao`,
+  aviso de RN-014 e pago/pendente.
 - Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; demais telas
-  financeiras (resumo real, saldos, filtros/paginação).
+  financeiras (resumo real, saldos, filtros/paginação e ajustes).
 
 ## Em andamento
 - [ ] Fechar a F0 no `organiza-ai-web`: linkar `docs/financas/THREAT-MODEL-MOBILE.md` na seção 8 do
   `docs/financas/THREAT-MODEL.md` e marcar a F0-T09 no roadmap (o orquestrador atualiza sem commit; o dono commita
   o web; o executor não edita o web).
-- [ ] F1-T04/F1-T05/F1-T06/F1-T07 mobile: transferências, saldos, lista filtrada/paginada e ajuste; até lá, a lista de
-  Lançamentos falha fechada se encontrar `TRANSFERENCIA`/`AJUSTE` criados no web (D35) e respeita o limite de 1.000
-  da rota de compatibilidade.
+- [ ] F1-T05/F1-T06/F1-T07 mobile: saldos, lista filtrada/paginada e ajuste; até lá, a lista de Lançamentos
+  falha fechada se encontrar `AJUSTE` criado no web (D35/D44) e respeita o limite de 1.000 da rota de
+  compatibilidade. Transferências (F1-T04) já são exibidas/geridas no app.
 
 ## Próximas tarefas
 1. Fechar a F0 no web (assinatura mobile linkada no §8) e abrir o PR da `fase/F0`.
@@ -36,6 +39,7 @@ _Última atualização: 2026-12-01_
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T04-mobile: modo **Transferência** no formulário da aba Lançamentos (a aba "+" segue com F1-T09); as duas pernas viram **uma linha neutra** (`Origem → Destino`, valor sem sinal) com estado `completa`/`parcial`/`divergente` e ações só no par completo; `POST/PUT/DELETE` por `grupoId` (UUID validado antes do `fetch`), `Idempotency-Key` só no POST e `versao` das duas pernas no PUT; resposta validada (`lerTransferencia`); `TRANSFERENCIA` deixa de falhar fechada e só `AJUSTE` continua até F1-T07; mesma conta local + 422 no `contaDestinoId`, aviso de moedas diferentes, contas arquivadas só na edição, 409/404/401/429 e storage zero | `docs/auto/DECISOES-F1.md` (D46–D52), spec `F1-T04` §8/§9 |
 | 2026-12-01 | F1-T03-mobile (rodada 1): campos bloqueados durante o envio (achado médio); `Idempotency-Key` por sessão do formulário (limpa ao fechar/abrir em Lançamentos, Contas e Categorias, mantendo o reuso na retentativa); pull-to-refresh desabilitado com formulário aberto; erro tipado/mensagem própria de falha fechada para `TRANSFERENCIA`/`AJUSTE` com a flag `app.modulos.financas.habilitado=false` até F1-T04/T07-mobile; RA8 corrigido (descrição/observação também na criação); lista sem virtualização como dívida da F1-T06-mobile | `docs/auto/DECISOES-F1.md` (D41–D45), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T03-mobile: aba Lançamentos preenchida com carga conjunta de lançamentos/contas/categorias; lista na ordem do servidor com sinal pelo tipo, data pt-BR, pago/pendente por `pagoEm`; criação com `Idempotency-Key` e `pagoEm` = hoje quando pago; `PUT` com `versao`; categoria filtrada pela natureza; conta/categoria arquivada só na edição da que já usa; aviso de RN-014 sem bloquear; 409/404 encerram a edição, 413/422/429 pela `message`, 401 delega ao `expire`; leitura estrita do contrato F1-T03 (transferência/ajuste ficam para F1-T04/T07-mobile) | `docs/auto/DECISOES-F1.md` (D34–D40), spec `F1-T03` §8/§13 |
 | 2026-12-01 | F1-T02-mobile (rodada 1): confirmação de exclusão corrigida (arquivar subcategoria **não** libera excluir a raiz); prova de ausência da `Idempotency-Key` fora do POST (contas e categorias); 401 na carga (GET) testado e SM10 ajustado; guarda de id no ponto de interpolação (`caminhoConta`/`caminhoCategoria`); RA8 ampliado a nomes livres de categoria; ramo inalcançável removido; contagens alinhadas (F1-T01 223; F1-T02 280) | `docs/auto/DECISOES-F1.md` (D28–D33), `docs/financas/THREAT-MODEL-MOBILE.md` |
@@ -126,12 +130,11 @@ _Última atualização: 2026-12-01_
   formulário (limpa ao fechar/abrir em Lançamentos, Contas e Categorias), pull-to-refresh desabilitado com o
   formulário aberto, mensagem própria de falha fechada para transferência/ajuste e cobertura de `pagoEm` na
   edição/422 `CONSULTA_MUITO_AMPLA`. Decisões D41–D45; gate 30/349.
-- F1-T03-mobile (D35/D44): a API já devolve `TRANSFERENCIA`/`AJUSTE` criados no web (com `categoriaId` nulo), mas
-  esta tela cobre o contrato F1-T03 (receita/despesa). Até **F1-T04-mobile/F1-T07-mobile**, a lista falha fechada
-  com a mensagem "Esta versão do app ainda não exibe transferências ou ajustes. Atualize o app para ver todos os
-  lançamentos." e "Tentar novamente" — não há exibição inventada nem descarte silencioso. **A flag
-  `app.modulos.financas.habilitado` permanece `false` até as duas tarefas tratarem os tipos; elas são donas de
-  remover a falha fechada e o teste.**
+- F1-T03-mobile (D35/D44, atualizado na F1-T04): a API devolve `TRANSFERENCIA`/`AJUSTE` criados no web com
+  `categoriaId` nulo. A **F1-T04-mobile removeu a falha fechada de `TRANSFERENCIA`** (a perna é consolidada na
+  lista); **`AJUSTE` continua falhando fechado** com a mensagem "Esta versão do app ainda não exibe ajustes.
+  Atualize o app para ver todos os lançamentos." até a **F1-T07-mobile**, dona de remover o erro tipado/teste.
+  **A flag `app.modulos.financas.habilitado` permanece `false`** até a paridade com o ajuste.
 - F1-T03-mobile (F1-T06): a rota de compatibilidade `GET /api/financas/lancamentos` limita a 1.000 itens; acima
   responde 422 `CONSULTA_MUITO_AMPLA`, exibido pela `message` com retry. A tela usa `ScrollView` **sem
   virtualização** — dívida de performance aceita com dona **F1-T06-mobile**, que substitui a lista pela consulta
@@ -145,6 +148,22 @@ _Última atualização: 2026-12-01_
   exclusão). Os testes cobrem comportamento, não o visual.
 - F1-T03-mobile: 429 por instância (DD-02), 401 dos providers, cache HTTP, backup do token e chave sem Web Crypto
   seguem com F1-T10-mobile/3.4/LGPD, como nas telas anteriores.
+- F1-T04-mobile (2026-12-01): transferências entre contas na aba Lançamentos — criação/edição/exclusão pela unidade
+  (`grupoId`), linha consolidada sem sinal, `Idempotency-Key` só no POST, `versao` no PUT, 409/404/401/429, contas
+  arquivadas só na edição e aviso de moedas diferentes. `npm run verify` full **verde** (33 suítes / 393 testes,
+  typecheck, lint e export Web/iOS/Android); commit local na `fase/F1`, sem push. Nenhum teste existente foi
+  alterado/desativado.
+- F1-T04-mobile (F1-T06/F1-T05): a lista continua na rota de compatibilidade (limite de 1.000, sem virtualização);
+  filtros/paginação e saldos seguem com F1-T06/F1-T05. O filtro por conta do RF-03 não tem caso de uso sem filtro.
+- F1-T04-mobile (RA8): a captura de tela/app switcher passa a expor também **valor/descrição e nomes de conta das
+  transferências** na linha e no formulário (criação e edição, antes de salvar); risco segue **aceito** (média),
+  sem dependência nova, revisão em F2/F1-T10.
+- F1-T04-mobile: validação em aparelho físico pendente (modo Transferência, selects de origem/destino, aviso de
+  moedas diferentes, pago/pendente e confirmação de exclusão com leitor de tela). Os testes cobrem comportamento,
+  não o visual.
+- F1-T04-mobile: 429 por instância (DD-02), 401 dos providers, cache HTTP, backup do token e chave sem Web Crypto
+  seguem com F1-T10-mobile/3.4/LGPD; a chave de idempotência em memória (perde ao fechar a aba/app) segue como risco
+  aceito (W12 no web).
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.

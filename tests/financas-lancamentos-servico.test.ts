@@ -20,6 +20,8 @@ const lancamento: LancamentoFinanceiro = {
   pagoEm: '2026-11-29',
   contaId: 12,
   categoriaId: 34,
+  grupoTransferenciaId: null,
+  direcaoTransferencia: null,
   observacao: 'Restaurante',
   versao: 0,
   criadoEm: '2026-11-29T15:04:05.123456Z',
@@ -108,11 +110,17 @@ describe('listarLancamentos', () => {
     }
   });
 
-  it('recusa tipos posteriores com erro próprio (D35), antes da validação genérica', () => {
-    for (const tipo of ['TRANSFERENCIA', 'AJUSTE']) {
-      expect(() => lerLancamentos([lancamento, { ...lancamento, id: 99, tipo }]))
-        .toThrow(LancamentoNaoSuportadoError);
-    }
+  it('recusa AJUSTE com erro próprio (D35/D44) e aceita a perna de transferência (F1-T04)', () => {
+    const perna = {
+      ...lancamento,
+      tipo: 'TRANSFERENCIA',
+      categoriaId: null,
+      grupoTransferenciaId: '7b0d1e2a-4c3f-4a55-9b7e-2f8c1d0a6e44',
+      direcaoTransferencia: 'SAIDA',
+    };
+    expect(lerLancamentos([lancamento, perna])).toHaveLength(2);
+    expect(() => lerLancamentos([lancamento, { ...lancamento, id: 99, tipo: 'AJUSTE' }]))
+      .toThrow(LancamentoNaoSuportadoError);
     expect(() => lerLancamentos([{ ...lancamento, tipo: 'RECEITA_ESTORNADA' }]))
       .toThrow('Resposta inesperada do servidor.');
   });

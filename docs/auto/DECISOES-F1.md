@@ -613,3 +613,82 @@
   salvar; a decisão de proteção nativa continua com o dono.
 - As pendências da entrega (aparelho físico, 429 por instância, 401 dos providers/cache/backup e chave sem Web
   Crypto) permanecem válidas.
+
+## F1-T04-mobile (2026-12-01) — transferências entre contas
+
+### D46 — Modo Transferência no formulário da aba Lançamentos
+- **Contexto:** a spec §9 diz "opção 'Transferência' em `novoLancamento`" (web) e a sub-tarefa pede a opção no
+  fluxo da tela Lançamentos; no app a aba "+" (`app/(main)/financas/novoLancamento.tsx`) é casca e pertence à
+  **F1-T09** (lançamento rápido). Criar rota nova ou transformar a aba "+" agora conflitaria com a F1-T09.
+- **Opções:** (a) rota `transferencias` nova; (b) formulário na aba "+"; (c) modo no formulário existente da aba
+  Lançamentos.
+- **Escolha:** (c). O seletor de tipo do formulário ganha **Transferência** na criação; editar um lançamento comum
+  não oferece transferência e editar uma transferência trava o seletor (D136 do web). A aba "+" fica intocada.
+- **Motivo:** menor mudança possível, sem sexta aba/ADR-0003 e sem antecipar a F1-T09; o formulário já tem
+  descrição/valor/data/pago, então só entram origem/destino e a remoção de categoria/observação.
+
+### D47 — Consolidação pura das pernas, espelhando a classificação do web
+- **Contexto:** `GET /api/financas/lancamentos` devolve as duas pernas `TRANSFERENCIA` com o mesmo
+  `grupoTransferenciaId` (D124 do web); a lista precisa de uma linha por transferência (RF-03).
+- **Escolha:** `src/domain/financas/transferencias.ts` com `agruparLancamentos`: linha na posição da primeira
+  perna na ordem do servidor, `SAIDA` = origem e `ENTRADA` = destino, valor/estado da perna base; estados
+  `completa` (duas direções e mesma versão), `parcial` (falta direção) e `divergente` (versão diferente ou perna
+  repetida). `parcial`/`divergente` exibem badge + orientação próprios e ficam **somente leitura**
+  (`estado === 'completa'` e `grupoId` presente). Perna sem grupo vira linha parcial (`chave perna-<id>`).
+- **Motivo:** o servidor garante o par (V012/serviço) e o cliente não pode escolher perna/versão nem recalcular
+  valor; os dois estados têm orientações diferentes (D143 do web), e esconder a inconsistência seria pior.
+
+### D48 — Serviço por unidade, UUID antes do `fetch` e validação da resposta
+- **Escolha:** `criarTransferencia` (POST `/financas/transferencias` + `Idempotency-Key`),
+  `atualizarTransferencia(grupoId, …)` (PUT com `versao`) e `excluirTransferencia(grupoId)` (DELETE, 204).
+  `caminhoTransferencia` recusa `grupoId` fora do UUID canônico **antes** de montar a URL/fetch (mensagem
+  genérica "Identificador inválido."). `lerTransferencia` valida a resposta do §8 (UUID, contas positivas e
+  distintas, centavos no teto, moeda ISO, datas, descrição string, versão inteira) e falha com "Resposta
+  inesperada do servidor."; o corpo do POST/PUT não leva `moeda`, `observacao`, `categoriaId` nem ids de
+  espaço/usuário.
+- **Motivo:** mesma defesa em profundidade de `caminhoConta`/`caminhoLancamento` e mesma convenção de
+  idempotência; o `grupoId` vem da lista e não pode virar path arbitrário. A validação da resposta impede uma
+  linha de transferência com valor/moeda inventados.
+
+### D49 — Leitura estrita da perna e a falha fechada de `AJUSTE`
+- **Escolha:** `LancamentoFinanceiro` ganha `grupoTransferenciaId`/`direcaoTransferencia` e `categoriaId` passa a
+  `number | null`; `lancamentoValido` exige, em `TRANSFERENCIA`, categoria nula, direção `SAIDA`/`ENTRADA` e grupo
+  nulo ou UUID; fora dela, categoria positiva e os dois campos de transferência nulos. `lerLancamentos` aceita
+  `TRANSFERENCIA` e mantém `LancamentoNaoSuportadoError` **só para `AJUSTE`** (F1-T07-mobile é dona de removê-lo,
+  junto do teste).
+- **Motivo:** um `AJUSTE` lido como lançamento comum mostraria sinal/saldo errado; uma perna com grupo/direção
+  trocados quebraria a consolidação. A transferência agora tem contrato e tela dona, então a falha fechada dela
+  cai — a de ajuste continua até a tarefa dona.
+
+### D50 — Formulário de transferência e validação local
+- **Escolha:** origem, destino, valor (`CampoDinheiro`), data (`CampoData`), descrição e "Já foi pago" → `pagoEm`;
+  **sem** categoria/observação. Origem/destino iniciais na criação: primeira conta ativa e primeira diferente;
+  destino não oferece a origem; origem = destino é recusada no formulário em `contaDestinoId` ("Escolha contas
+  diferentes.") além do 422 `TRANSFERENCIA_MESMA_CONTA` do servidor no mesmo campo. Aviso **informativo** (não
+  bloqueante) quando as moedas diferem, com o texto do web; a autoridade é o 422 `MOEDAS_DIFERENTES`.
+  Contas arquivadas só continuam selecionáveis se a transferência em edição já as usa (D77). RN-014 não se aplica
+  (a transferência não entra no saldo como lançamento; F1-T05 calcula).
+- **Motivo:** evita ida à API nos erros previsíveis sem duplicar regra de moeda/saldo; manter a conta histórica é
+  o mesmo padrão revisado de Lançamentos/Contas.
+
+### D51 — Escrita, concorrência, 429/401 e storage
+- **Escolha:** `Idempotency-Key` por impressão do payload, reusada na retentativa idêntica e renovada após
+  sucesso/alteração/422 `CHAVE_IDEMPOTENCIA_REUTILIZADA` (5xx/rede/429 preservam), com trava síncrona contra duplo
+  toque e formulário bloqueado durante o envio (D41/D42). Na edição, `409 CONFLITO_CONCORRENCIA`/`CONTA_ARQUIVADA`
+  e `404` encerram e recarregam; na criação, formulário e chave são preservados. Exclusão pela unidade com
+  confirmação, trava própria e a mesma recarga em 409/404. `429` usa o `Retry-After` real; `401` descarta a
+  chave/formulário e chama `expire` na carga, escrita e exclusão. Nada em `AsyncStorage`/`SecureStore`; nenhum
+  valor somado/convertido.
+- **Motivo:** uma única convenção de escrita financeira no módulo (D3/D21/D26/D42) e o servidor como autoridade do
+  par; dado financeiro não sobrevive à sessão.
+
+### D52 — Evidência e limites
+- **Escolha:** testes novos em `tests/transferencias-dominio.test.ts` (8), `tests/financas-transferencias-servico.test.ts`
+  (16) e `tests/transferencias.test.tsx` (20), total **44**; fixtures de Lançamentos ganharam os campos novos e o
+  teste de falha fechada passou a cobrir só `AJUSTE` (nenhuma asserção removida). Gate `npm run verify` **full
+  verde** em 2026-12-01 — **33 suítes / 393 testes** (349 anteriores + 44), typecheck, lint e export
+  Web/iOS/Android. Sem dependência nova; nenhum arquivo do web editado.
+- **Limites:** a lista continua a rota de compatibilidade (1.000 itens, sem virtualização) até F1-T06; o filtro por
+  conta (RF-03) não tem caso de uso sem filtros; saldos/totais são F1-T05; a chave de idempotência em memória
+  (fechar o app perde a retentativa) segue como risco aceito (W12 do web) e a validação em aparelho físico segue
+  com o dono.

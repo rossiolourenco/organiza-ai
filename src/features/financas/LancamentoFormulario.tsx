@@ -9,16 +9,24 @@ import {
   pagoEmValido, valorLancamentoValido,
 } from '../../domain/financas/lancamentos';
 import {
+  avisoMoedasDiferentes, contasParaTransferencia, TransferenciaConsolidada,
+} from '../../domain/financas/transferencias';
+import {
   CategoriaFinanceira, ContaFinanceira, LancamentoFinanceiro, LancamentoFinanceiroCriacao,
-  ROTULOS_TIPO_LANCAMENTO, TIPOS_LANCAMENTO, TipoLancamento,
+  ROTULOS_TIPO_LANCAMENTO, TIPOS_LANCAMENTO, TipoLancamentoComum, TransferenciaCriacao,
 } from '../../types/financas';
 import { tokens, useTheme } from '../../theme/ThemeProvider';
 import { CampoData } from './CampoData';
 import { CampoDinheiro } from './CampoDinheiro';
 
+/** Modo do formulário: os dois tipos comuns e a transferência (F1-T04), que não é um lançamento comum. */
+type ModoFormulario = TipoLancamentoComum | 'TRANSFERENCIA';
+
 interface LancamentoFormularioProps {
-  /** Lançamento em edição; `null` cria um novo. */
+  /** Lançamento comum em edição; `null` cria um novo ou edita uma transferência. */
   lancamento: LancamentoFinanceiro | null;
+  /** Transferência em edição (pela `grupoId`); `null` cria um novo lançamento/transferência. */
+  transferencia: TransferenciaConsolidada | null;
   /** Lista completa (com arquivadas): o filtro de seleção é feito aqui, pela natureza e pelo histórico. */
   contas: ContaFinanceira[];
   categorias: CategoriaFinanceira[];
@@ -31,6 +39,7 @@ interface LancamentoFormularioProps {
   /** `errors[]` por campo do 400/409/422 do servidor. */
   errosCampo: Record<string, string>;
   onSalvar: (dados: LancamentoFinanceiroCriacao) => void;
+  onSalvarTransferencia: (dados: TransferenciaCriacao) => void;
   onCancelar: () => void;
   /** Chamado quando o usuário edita algo: limpa a mensagem/erros do servidor. */
   onEditar: () => void;
@@ -63,52 +72,91 @@ function ErroDoCampo({ texto }: { texto: string | null }) {
     style={{ color: colors.danger, fontSize: tokens.font.caption }}>{texto}</Text>;
 }
 
+/** Opções do seletor de tipo: criação oferece transferência; edição de lançamento não (D136 do web). */
+function tiposDoFormulario(
+  lancamento: LancamentoFinanceiro | null,
+  transferencia: TransferenciaConsolidada | null,
+): readonly ModoFormulario[] {
+  if (transferencia) return ['TRANSFERENCIA'];
+  if (lancamento) return TIPOS_LANCAMENTO;
+  return [...TIPOS_LANCAMENTO, 'TRANSFERENCIA'];
+}
+
 /**
- * Formulário de criação/edição de lançamento (F1-T03, contrato §8.2).
+ * Formulário de criação/edição de lançamento comum e de transferência (F1-T03/F1-T04, contrato §8).
  *
- * Coleta tipo, descrição, valor (`CampoDinheiro`, centavos positivos), data (`CampoData`, sem fuso),
- * conta, categoria **filtrada pela natureza do tipo** e observação. "Já foi pago" é traduzido em
- * `pagoEm`: ligado usa a data de hoje (na edição, preserva a data lida enquanto o status não muda) e
- * desligado envia `null` (pendente) — o corpo não tem booleano `pago`. Conta/categoria arquivada só
- * aparece quando é a que o lançamento em edição já usa (RF-09); trocar para uma arquivada continua
- * sendo 409 do servidor. O aviso de RN-014 é informativo e não bloqueia o envio. Nenhum valor é
- * somado, convertido ou arredondado aqui.
+ * No modo comum coleta tipo, descrição, valor (`CampoDinheiro`, centavos positivos), data (`CampoData`,
+ * sem fuso), conta, categoria **filtrada pela natureza do tipo** e observação. No modo transferência
+ * coleta origem, destino, valor, data, descrição e "Já foi pago" — **sem** categoria/observação —,
+ * recusa origem = destino no cliente (o 422 `TRANSFERENCIA_MESMA_CONTA` do servidor marca o
+ * `contaDestinoId`) e avisa quando as contas usam moedas diferentes (a API é a autoridade). "Já foi
+ * pago" é traduzido em `pagoEm`: ligado usa a data de hoje (na edição, preserva a data lida enquanto o
+ * status não muda) e desligado envia `null` (pendente) — o corpo não tem booleano `pago`. Conta/categoria
+ * arquivada só aparece quando é a que o registro em edição já usa (RF-09/D77); trocar para uma arquivada
+ * continua sendo 409 do servidor. Nenhum valor é somado, convertido ou arredondado aqui.
  */
 export function LancamentoFormulario({
-  lancamento, contas, categorias, salvando, bloqueado, esperaSegundos, erroGeral, errosCampo,
-  onSalvar, onCancelar, onEditar,
+  lancamento, transferencia, contas, categorias, salvando, bloqueado, esperaSegundos, erroGeral,
+  errosCampo, onSalvar, onSalvarTransferencia, onCancelar, onEditar,
 }: LancamentoFormularioProps) {
   const { colors } = useTheme();
 
   const contasIniciais = contasParaLancamento(contas, lancamento?.contaId ?? null);
-  const [tipo, setTipo] = useState<TipoLancamento>(lancamento?.tipo ?? 'DESPESA');
-  const [descricao, setDescricao] = useState(lancamento?.descricao ?? '');
-  const [valor, setValor] = useState<number | null>(lancamento?.valorCentavos ?? null);
-  const [data, setData] = useState<string | null>(lancamento?.data ?? dataHojeApi());
+  const [modo, setModo] = useState<ModoFormulario>(() => {
+    if (transferencia) return 'TRANSFERENCIA';
+    return lancamento && lancamento.tipo !== 'TRANSFERENCIA' ? lancamento.tipo : 'DESPESA';
+  });
+  const [descricao, setDescricao] = useState(
+    transferencia?.descricao ?? lancamento?.descricao ?? '');
+  const [valor, setValor] = useState<number | null>(
+    transferencia?.valorCentavos ?? lancamento?.valorCentavos ?? null);
+  const [data, setData] = useState<string | null>(
+    transferencia?.data ?? lancamento?.data ?? dataHojeApi());
   const [contaId, setContaId] = useState<number | null>(
     lancamento?.contaId ?? contasIniciais[0]?.id ?? null);
   const [categoriaId, setCategoriaId] = useState<number | null>(lancamento?.categoriaId ?? null);
   const [observacao, setObservacao] = useState(lancamento?.observacao ?? '');
-  const [pagoEm, setPagoEm] = useState<string | null>(lancamento?.pagoEm ?? null);
+  const [pagoEm, setPagoEm] = useState<string | null>(
+    transferencia?.pagoEm ?? lancamento?.pagoEm ?? null);
+  const [origemId, setOrigemId] = useState<number | null>(transferencia?.contaOrigemId ?? null);
+  const [destinoId, setDestinoId] = useState<number | null>(transferencia?.contaDestinoId ?? null);
   const [tocados, setTocados] = useState<Record<string, boolean>>({});
   const [mensagem, setMensagem] = useState<string | null>(null);
 
+  const modoTransferencia = modo === 'TRANSFERENCIA';
+  const tipos = tiposDoFormulario(lancamento, transferencia);
+  const tiposTravados = !!lancamento || !!transferencia;
   const contasDisponiveis = contasParaLancamento(contas, lancamento?.contaId ?? null);
+  const contasDaTransferencia = contasParaTransferencia(
+    contas, transferencia?.contaOrigemId ?? null, transferencia?.contaDestinoId ?? null);
+  const contasDestinoDisponiveis = contasDaTransferencia.filter(conta => conta.id !== origemId);
   const categoriasDisponiveis = categoriasParaLancamento(
-    categorias, tipo, lancamento?.categoriaId ?? null);
+    categorias,
+    modo === 'TRANSFERENCIA' ? 'DESPESA' : modo,
+    lancamento?.categoriaId ?? null,
+  );
   const contaSelecionada = contas.find(conta => conta.id === contaId) ?? null;
-  const moedaEfetiva = normalizarMoeda(contaSelecionada?.moeda ?? contas[0]?.moeda ?? 'BRL');
+  const contaOrigem = contas.find(conta => conta.id === origemId) ?? null;
+  const contaDestino = contas.find(conta => conta.id === destinoId) ?? null;
+  const moedaEfetiva = normalizarMoeda(
+    (modoTransferencia ? contaOrigem?.moeda : contaSelecionada?.moeda)
+      ?? contas[0]?.moeda ?? 'BRL');
   const pago = pagoEm !== null;
   /** Envio em voo, bloqueio da tela ou espera do 429: nenhum campo aceita edição (D41). */
   const camposBloqueados = bloqueado || salvando || esperaSegundos !== null;
-  const aviso = contaSelecionada
+  const aviso = !modoTransferencia && contaSelecionada
     ? avisoSaldoInicial(contaSelecionada.dataSaldoInicial, data) : null;
-  const rotuloNatureza = tipo === 'DESPESA' ? 'despesa' : 'receita';
+  const avisoMoeda = modoTransferencia
+    ? avisoMoedasDiferentes(contaOrigem, contaDestino) : null;
+  const rotuloNatureza = modo === 'DESPESA' ? 'despesa' : 'receita';
+  const rotuloRegistro = modoTransferencia ? 'da transferência' : 'do lançamento';
 
   function validarCampos(): Record<string, string> {
     const erros: Record<string, string> = {};
-    if (!descricao.trim()) erros.descricao = 'Informe a descrição do lançamento.';
-    else if (descricao.trim().length > DESCRICAO_MAXIMA) {
+    if (!descricao.trim()) {
+      erros.descricao = modoTransferencia
+        ? 'Informe a descrição da transferência.' : 'Informe a descrição do lançamento.';
+    } else if (descricao.trim().length > DESCRICAO_MAXIMA) {
       erros.descricao = `A descrição deve ter até ${DESCRICAO_MAXIMA} caracteres.`;
     } else if (!descricaoLancamentoValida(descricao)) {
       erros.descricao = "Use ao menos uma letra ou número e não use caracteres invisíveis, "
@@ -125,8 +173,26 @@ export function LancamentoFormulario({
     } else if (!valorLancamentoValido(valor)) {
       erros.valorCentavos = 'O valor deve ser de no máximo R$ 100.000.000.000,00.';
     }
-    if (data === null) erros.data = 'Informe a data do lançamento.';
-    else if (!dataApiValida(data)) erros.data = 'Data inválida.';
+    if (data === null) {
+      erros.data = modoTransferencia
+        ? 'Informe a data da transferência.' : 'Informe a data do lançamento.';
+    } else if (!dataApiValida(data)) erros.data = 'Data inválida.';
+    if (!pagoEmValido(pagoEm)) erros.pagoEm = 'Data de pagamento inválida.';
+
+    if (modoTransferencia) {
+      if (origemId === null) erros.contaOrigemId = 'Escolha a conta de origem.';
+      else if (!contasDaTransferencia.some(conta => conta.id === origemId)) {
+        erros.contaOrigemId = 'Escolha uma conta disponível.';
+      }
+      if (destinoId === null) erros.contaDestinoId = 'Escolha a conta de destino.';
+      else if (origemId !== null && destinoId === origemId) {
+        erros.contaDestinoId = 'Escolha contas diferentes.';
+      } else if (!contasDestinoDisponiveis.some(conta => conta.id === destinoId)) {
+        erros.contaDestinoId = 'Escolha uma conta disponível.';
+      }
+      return erros;
+    }
+
     if (contaId === null) erros.contaId = 'Escolha a conta do lançamento.';
     else if (!contasDisponiveis.some(conta => conta.id === contaId)) {
       erros.contaId = 'Escolha uma conta disponível.';
@@ -135,7 +201,6 @@ export function LancamentoFormulario({
     else if (!categoriasDisponiveis.some(categoria => categoria.id === categoriaId)) {
       erros.categoriaId = `Escolha uma categoria de ${rotuloNatureza}.`;
     }
-    if (!pagoEmValido(pagoEm)) erros.pagoEm = 'Data de pagamento inválida.';
     if (!observacaoLancamentoValida(observacao)) {
       erros.observacao = `A observação deve ter até ${OBSERVACAO_MAXIMA} caracteres e não pode `
         + "ter caracteres invisíveis, de controle, '<' ou '>'.";
@@ -159,37 +224,66 @@ export function LancamentoFormulario({
     onEditar();
   }
 
-  function escolherTipo(novo: TipoLancamento) {
-    setTipo(novo);
-    // RN-070/RN-071: a categoria de outra natureza é limpa; a arquivada do próprio lançamento em
-    // edição continua válida enquanto for da natureza escolhida (RF-09).
-    const disponiveis = categoriasParaLancamento(categorias, novo, lancamento?.categoriaId ?? null);
-    if (categoriaId !== null && !disponiveis.some(categoria => categoria.id === categoriaId)) {
-      setCategoriaId(null);
+  function escolherModo(novo: ModoFormulario) {
+    setModo(novo);
+    if (novo === 'TRANSFERENCIA') {
+      // Contas padrão da criação: a primeira ativa e a primeira diferente dela (D137).
+      const proximaOrigem = origemId ?? contasDaTransferencia[0]?.id ?? null;
+      setOrigemId(proximaOrigem);
+      setDestinoId(destinoId
+        ?? contasDaTransferencia.find(conta => conta.id !== proximaOrigem)?.id ?? null);
+    } else {
+      // RN-070/RN-071: a categoria de outra natureza é limpa; a arquivada do próprio lançamento em
+      // edição continua válida enquanto for da natureza escolhida (RF-09).
+      const disponiveis = categoriasParaLancamento(
+        categorias, novo, lancamento?.categoriaId ?? null);
+      if (categoriaId !== null && !disponiveis.some(categoria => categoria.id === categoriaId)) {
+        setCategoriaId(null);
+      }
     }
     limparErrosDoServidor();
   }
 
   function alternarPago(novo: boolean) {
-    // Ligado: hoje; na edição de um lançamento já pago, a data lida é preservada até desmarcar.
+    // Ligado: hoje; na edição de um registro já pago, a data lida é preservada até desmarcar.
     setPagoEm(novo ? (pagoEm ?? dataHojeApi()) : null);
     limparErrosDoServidor();
   }
 
   function enviar() {
     if (salvando || bloqueado || esperaSegundos !== null) return;
-    setTocados({
-      descricao: true, valorCentavos: true, data: true, contaId: true,
-      categoriaId: true, pagoEm: true, observacao: true,
-    });
+    setTocados(modoTransferencia
+      ? {
+        descricao: true, valorCentavos: true, data: true, pagoEm: true,
+        contaOrigemId: true, contaDestinoId: true,
+      }
+      : {
+        descricao: true, valorCentavos: true, data: true, contaId: true,
+        categoriaId: true, pagoEm: true, observacao: true,
+      });
     setMensagem(null);
     if (Object.keys(locais).length > 0) {
       setMensagem('Confira os campos destacados.');
       return;
     }
-    if (valor === null || data === null || contaId === null || categoriaId === null) return;
+    if (valor === null || data === null) return;
+
+    if (modoTransferencia) {
+      if (origemId === null || destinoId === null) return;
+      onSalvarTransferencia({
+        contaOrigemId: origemId,
+        contaDestinoId: destinoId,
+        valorCentavos: valor,
+        data,
+        pagoEm,
+        descricao: descricao.trim(),
+      });
+      return;
+    }
+
+    if (contaId === null || categoriaId === null) return;
     onSalvar({
-      tipo,
+      tipo: modo,
       descricao: descricao.trim(),
       valorCentavos: valor,
       data,
@@ -202,12 +296,15 @@ export function LancamentoFormulario({
 
   return <PremiumCard style={{ gap: tokens.space.md }}>
     <Label size="subtitle" weight="bold">
-      {lancamento ? 'Editar lançamento' : 'Novo lançamento'}
+      {transferencia ? 'Editar transferência' : modoTransferencia ? 'Nova transferência'
+        : lancamento ? 'Editar lançamento' : 'Novo lançamento'}
     </Label>
     <Label muted size="caption">
-      {lancamento
-        ? 'A edição substitui os dados atuais do lançamento.'
-        : 'Registre uma despesa ou receita; o sinal vem do tipo e o saldo é calculado pelo servidor.'}
+      {transferencia || modoTransferencia
+        ? 'A transferência move o valor entre duas contas e não entra nas receitas nem nas despesas do mês.'
+        : lancamento
+          ? 'A edição substitui os dados atuais do lançamento.'
+          : 'Registre uma despesa ou receita; o sinal vem do tipo e o saldo é calculado pelo servidor.'}
     </Label>
     <ErrorState message={erroGeral} />
     {esperaSegundos !== null ? <Label muted size="caption">
@@ -217,10 +314,11 @@ export function LancamentoFormulario({
     <View accessibilityRole="radiogroup" accessibilityLabel="Tipo do lançamento" style={{ gap: 6 }}>
       <Label size="caption" weight="semibold" muted>Tipo</Label>
       <Row>
-        {TIPOS_LANCAMENTO.map(valorTipo => <Opcao key={valorTipo}
+        {tipos.map(valorTipo => <Opcao key={valorTipo}
           rotulo={ROTULOS_TIPO_LANCAMENTO[valorTipo]}
-          acessibilidade={`Tipo ${ROTULOS_TIPO_LANCAMENTO[valorTipo]}`} selecionado={tipo === valorTipo}
-          desabilitado={camposBloqueados} onPress={() => escolherTipo(valorTipo)} />)}
+          acessibilidade={`Tipo ${ROTULOS_TIPO_LANCAMENTO[valorTipo]}`} selecionado={modo === valorTipo}
+          desabilitado={camposBloqueados || tiposTravados}
+          onPress={() => escolherModo(valorTipo)} />)}
       </Row>
       <ErroDoCampo texto={erroDoCampo('tipo')} />
     </View>
@@ -230,7 +328,8 @@ export function LancamentoFormulario({
         onChangeText={texto => { setDescricao(texto); limparErrosDoServidor(); }}
         onBlur={() => tocar('descricao')} maxLength={DESCRICAO_MAXIMA} autoCapitalize="sentences"
         editable={!camposBloqueados}
-        invalid={!!erroDoCampo('descricao')} placeholder="Almoço, salário…" />
+        invalid={!!erroDoCampo('descricao')}
+        placeholder={modoTransferencia ? 'Transferência para poupança' : 'Almoço, salário…'} />
       <ErroDoCampo texto={erroDoCampo('descricao')} />
     </View>
 
@@ -238,18 +337,20 @@ export function LancamentoFormulario({
       <Label size="caption" weight="semibold" muted>Valor</Label>
       <CampoDinheiro value={valor}
         onChange={novo => { setValor(novo); limparErrosDoServidor(); }}
-        label="Valor do lançamento" moeda={moedaEfetiva}
+        label={`Valor ${rotuloRegistro}`} moeda={moedaEfetiva}
         erro={erroDoCampo('valorCentavos')} invalido={!!erroDoCampo('valorCentavos')}
         desabilitado={camposBloqueados}
         onBlur={() => tocar('valorCentavos')}
-        accessibilityHint="Digite o valor em reais; o sinal vem do tipo escolhido." />
+        accessibilityHint={modoTransferencia
+          ? 'Digite o valor em reais; a transferência não tem sinal e não soma receitas ou despesas.'
+          : 'Digite o valor em reais; o sinal vem do tipo escolhido.'} />
     </View>
 
     <View style={{ gap: 6 }}>
       <Label size="caption" weight="semibold" muted>Data</Label>
       <CampoData value={data}
         onChange={novo => { setData(novo); limparErrosDoServidor(); }}
-        label="Data do lançamento"
+        label={`Data ${rotuloRegistro}`}
         erro={erroDoCampo('data')} invalido={!!erroDoCampo('data')}
         desabilitado={camposBloqueados}
         onBlur={() => tocar('data')} />
@@ -257,52 +358,84 @@ export function LancamentoFormulario({
         style={{ color: colors.warning, fontSize: tokens.font.caption }}>{aviso}</Text> : null}
     </View>
 
-    <View accessibilityRole="radiogroup" accessibilityLabel="Conta do lançamento" style={{ gap: 6 }}>
-      <Label size="caption" weight="semibold" muted>Conta</Label>
-      <Row>
-        {contasDisponiveis.map(conta => <Opcao key={conta.id}
-          rotulo={`${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
-          acessibilidade={`Conta ${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
-          selecionado={contaId === conta.id} desabilitado={camposBloqueados}
-          onPress={() => { setContaId(conta.id); limparErrosDoServidor(); }} />)}
-      </Row>
-      {contasDisponiveis.length === 0 ? <Label muted size="micro">
-        Nenhuma conta ativa. Crie ou desarquive uma conta em Planejar › Contas.
-      </Label> : null}
-      <ErroDoCampo texto={erroDoCampo('contaId')} />
-    </View>
+    {modoTransferencia ? <>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Conta de origem" style={{ gap: 6 }}>
+        <Label size="caption" weight="semibold" muted>Conta de origem</Label>
+        <Row>
+          {contasDaTransferencia.map(conta => <Opcao key={conta.id}
+            rotulo={`${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
+            acessibilidade={`Origem ${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
+            selecionado={origemId === conta.id} desabilitado={camposBloqueados}
+            onPress={() => { setOrigemId(conta.id); limparErrosDoServidor(); }} />)}
+        </Row>
+        {contasDaTransferencia.length < 2 ? <Label muted size="micro">
+          Você precisa de ao menos duas contas ativas para transferir. Em Planejar › Contas, crie ou
+          desarquive uma conta.
+        </Label> : null}
+        <ErroDoCampo texto={erroDoCampo('contaOrigemId')} />
+      </View>
 
-    <View accessibilityRole="radiogroup" accessibilityLabel="Categoria do lançamento" style={{ gap: 6 }}>
-      <Label size="caption" weight="semibold" muted>Categoria</Label>
-      <Row>
-        {categoriasDisponiveis.map(categoria => {
-          const caminho = caminhoCategoria(categorias, categoria.id) ?? categoria.nome;
-          return <Opcao key={categoria.id}
-            rotulo={`${caminho}${categoria.arquivada ? ' (arquivada)' : ''}`}
-            acessibilidade={`Categoria ${caminho}${categoria.arquivada ? ' (arquivada)' : ''}`}
-            selecionado={categoriaId === categoria.id} desabilitado={camposBloqueados}
-            onPress={() => { setCategoriaId(categoria.id); limparErrosDoServidor(); }} />;
-        })}
-      </Row>
-      {categoriasDisponiveis.length === 0 ? <Label muted size="micro">
-        Nenhuma categoria de {rotuloNatureza} ativa. Crie uma em Planejar › Categorias.
-      </Label> : null}
-      <ErroDoCampo texto={erroDoCampo('categoriaId')} />
-    </View>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Conta de destino" style={{ gap: 6 }}>
+        <Label size="caption" weight="semibold" muted>Conta de destino</Label>
+        <Row>
+          {contasDestinoDisponiveis.map(conta => <Opcao key={conta.id}
+            rotulo={`${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
+            acessibilidade={`Destino ${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
+            selecionado={destinoId === conta.id} desabilitado={camposBloqueados}
+            onPress={() => { setDestinoId(conta.id); limparErrosDoServidor(); }} />)}
+        </Row>
+        <ErroDoCampo texto={erroDoCampo('contaDestinoId')} />
+        {avisoMoeda ? <Text accessibilityLiveRegion="polite"
+          style={{ color: colors.warning, fontSize: tokens.font.caption }}>{avisoMoeda}</Text> : null}
+      </View>
+    </> : <>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Conta do lançamento" style={{ gap: 6 }}>
+        <Label size="caption" weight="semibold" muted>Conta</Label>
+        <Row>
+          {contasDisponiveis.map(conta => <Opcao key={conta.id}
+            rotulo={`${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
+            acessibilidade={`Conta ${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
+            selecionado={contaId === conta.id} desabilitado={camposBloqueados}
+            onPress={() => { setContaId(conta.id); limparErrosDoServidor(); }} />)}
+        </Row>
+        {contasDisponiveis.length === 0 ? <Label muted size="micro">
+          Nenhuma conta ativa. Crie ou desarquive uma conta em Planejar › Contas.
+        </Label> : null}
+        <ErroDoCampo texto={erroDoCampo('contaId')} />
+      </View>
 
-    <View style={{ gap: 6 }}>
-      <Input label="Observação (opcional)" value={observacao}
-        onChangeText={texto => { setObservacao(texto); limparErrosDoServidor(); }}
-        onBlur={() => tocar('observacao')} maxLength={OBSERVACAO_MAXIMA} multiline
-        editable={!camposBloqueados}
-        invalid={!!erroDoCampo('observacao')} placeholder="Um detalhe para lembrar depois" />
-      <ErroDoCampo texto={erroDoCampo('observacao')} />
-    </View>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Categoria do lançamento" style={{ gap: 6 }}>
+        <Label size="caption" weight="semibold" muted>Categoria</Label>
+        <Row>
+          {categoriasDisponiveis.map(categoria => {
+            const caminho = caminhoCategoria(categorias, categoria.id) ?? categoria.nome;
+            return <Opcao key={categoria.id}
+              rotulo={`${caminho}${categoria.arquivada ? ' (arquivada)' : ''}`}
+              acessibilidade={`Categoria ${caminho}${categoria.arquivada ? ' (arquivada)' : ''}`}
+              selecionado={categoriaId === categoria.id} desabilitado={camposBloqueados}
+              onPress={() => { setCategoriaId(categoria.id); limparErrosDoServidor(); }} />;
+          })}
+        </Row>
+        {categoriasDisponiveis.length === 0 ? <Label muted size="micro">
+          Nenhuma categoria de {rotuloNatureza} ativa. Crie uma em Planejar › Categorias.
+        </Label> : null}
+        <ErroDoCampo texto={erroDoCampo('categoriaId')} />
+      </View>
+
+      <View style={{ gap: 6 }}>
+        <Input label="Observação (opcional)" value={observacao}
+          onChangeText={texto => { setObservacao(texto); limparErrosDoServidor(); }}
+          onBlur={() => tocar('observacao')} maxLength={OBSERVACAO_MAXIMA} multiline
+          editable={!camposBloqueados}
+          invalid={!!erroDoCampo('observacao')} placeholder="Um detalhe para lembrar depois" />
+        <ErroDoCampo texto={erroDoCampo('observacao')} />
+      </View>
+    </>}
 
     <ToggleRow label="Já foi pago"
       description={pago
-        ? 'O lançamento fica pago na data de pagamento abaixo.'
-        : 'Sem data de pagamento, o lançamento fica pendente.'}
+        ? 'O registro fica pago na data de pagamento abaixo.'
+        : 'Sem data de pagamento, o registro fica pendente.'}
       value={pago} onChange={alternarPago} disabled={camposBloqueados} />
     {pagoEm ? <View testID="lancamento-pago-em">
       <Label muted size="caption">Pago em {formatarDataApi(pagoEm) ?? pagoEm}</Label>
@@ -311,7 +444,8 @@ export function LancamentoFormulario({
 
     {mensagem ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
       style={{ color: colors.danger, fontSize: tokens.font.caption }}>{mensagem}</Text> : null}
-    <Button title={lancamento ? 'Salvar alterações' : 'Criar lançamento'} icon="check"
+    <Button title={transferencia ? 'Salvar transferência' : modoTransferencia ? 'Transferir'
+      : lancamento ? 'Salvar alterações' : 'Criar lançamento'} icon="check"
       loading={salvando} disabled={bloqueado || esperaSegundos !== null} onPress={enviar} />
     <Button title="Cancelar" variant="secondary" disabled={salvando} onPress={onCancelar} />
   </PremiumCard>;

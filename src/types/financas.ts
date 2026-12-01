@@ -121,23 +121,31 @@ export interface CategoriaFinanceiraAtualizacao {
 
 /* ------------------------------- lançamentos ------------------------------ */
 
-/** Tipos aceitos nesta tarefa (`TipoLancamento` no backend, `CHECK` da V011). */
-export type TipoLancamento = 'RECEITA' | 'DESPESA';
+/** Tipos criados/editados por `/financas/lancamentos` (`CHECK` da V011 + D123). */
+export type TipoLancamentoComum = 'RECEITA' | 'DESPESA';
+
+/** Tipos devolvidos por `GET /api/financas/lancamentos`; `TRANSFERENCIA` é perna de um par (V012/D124). */
+export type TipoLancamento = TipoLancamentoComum | 'TRANSFERENCIA';
+
+/** Direção da perna de transferência: `SAIDA` na origem e `ENTRADA` no destino (RN-020). */
+export type DirecaoTransferencia = 'SAIDA' | 'ENTRADA';
 
 /** Ordem de exibição no formulário: despesa primeiro (uso mais frequente no dia a dia). */
-export const TIPOS_LANCAMENTO: readonly TipoLancamento[] = ['DESPESA', 'RECEITA'];
+export const TIPOS_LANCAMENTO: readonly TipoLancamentoComum[] = ['DESPESA', 'RECEITA'];
 
 export const ROTULOS_TIPO_LANCAMENTO: Record<TipoLancamento, string> = {
   DESPESA: 'Despesa',
   RECEITA: 'Receita',
+  TRANSFERENCIA: 'Transferência',
 };
 
 /**
- * Resposta de `GET/POST/PUT /api/financas/lancamentos` (spec F1-T03 §8.2).
+ * Resposta de `GET/POST/PUT /api/financas/lancamentos` (specs F1-T03 §8.2 e F1-T04 §8).
  *
  * O valor é sempre **positivo** em centavos com a moeda da conta: o sinal vem do `tipo` (RN-012) e é
  * aplicado só na exibição. `pagoEm` nulo = pendente; não existe booleano `pago` (D75/D109 do web).
- * `contaId`/`categoriaId` são obrigatórios nesta tarefa (transferência/ajuste ficam para F1-T04/T07).
+ * Numa perna de `TRANSFERENCIA` a categoria é nula e o par é identificado por `grupoTransferenciaId` +
+ * `direcaoTransferencia`; fora de transferência os dois campos são nulos (ADR-0003/D124).
  */
 export interface LancamentoFinanceiro {
   id: number;
@@ -148,7 +156,9 @@ export interface LancamentoFinanceiro {
   data: string;
   pagoEm: string | null;
   contaId: number;
-  categoriaId: number;
+  categoriaId: number | null;
+  grupoTransferenciaId: string | null;
+  direcaoTransferencia: DirecaoTransferencia | null;
   observacao: string | null;
   versao: number;
   criadoEm: string;
@@ -162,7 +172,7 @@ export interface LancamentoFinanceiro {
  * relação obrigatória entre `data` e `pagoEm` (pagamento antecipado/atrasado é legítimo).
  */
 export interface LancamentoFinanceiroCriacao {
-  tipo: TipoLancamento;
+  tipo: TipoLancamentoComum;
   descricao: string;
   valorCentavos: number;
   data: string;
@@ -174,5 +184,44 @@ export interface LancamentoFinanceiroCriacao {
 
 /** Corpo do `PUT /api/financas/lancamentos/{id}`: substituição completa + a versão lida (RN-103). */
 export interface LancamentoFinanceiroAtualizacao extends LancamentoFinanceiroCriacao {
+  versao: number;
+}
+
+/* ------------------------------ transferências ----------------------------- */
+
+/**
+ * Resposta de `POST/PUT /api/financas/transferencias` (spec F1-T04 §8): a visão da **unidade** (as duas
+ * pernas), não de uma linha. O `grupoId` é o identificador público devolvido no `PUT`/`DELETE`; o valor é
+ * inteiro de centavos + moeda e `pagoEm` nulo é pendente. Nenhum id de perna é exposto.
+ */
+export interface TransferenciaFinanceira {
+  grupoId: string;
+  contaOrigemId: number;
+  contaDestinoId: number;
+  valorCentavos: number;
+  moeda: string;
+  data: string;
+  pagoEm: string | null;
+  descricao: string;
+  versao: number;
+}
+
+/**
+ * Corpo do `POST /api/financas/transferencias`.
+ *
+ * `moeda` fica de fora (a API usa a da conta e recusa divergente), `observacao` não faz parte da
+ * transferência e `versao` só existe no `PUT` (D135 do web).
+ */
+export interface TransferenciaCriacao {
+  contaOrigemId: number;
+  contaDestinoId: number;
+  valorCentavos: number;
+  data: string;
+  pagoEm: string | null;
+  descricao: string;
+}
+
+/** Corpo do `PUT /api/financas/transferencias/{grupoId}`: o mesmo da criação + a versão das duas pernas (RN-103). */
+export interface TransferenciaAtualizacao extends TransferenciaCriacao {
   versao: number;
 }

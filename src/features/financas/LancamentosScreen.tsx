@@ -7,15 +7,19 @@ import {
 import { useAuth } from '../../state/AuthProvider';
 import { ApiError, isNetworkError } from '../../services/api';
 import {
-  atualizarLancamento, criarLancamento, excluirLancamento, LancamentoNaoSuportadoError,
-  listarCategorias, listarContas, listarLancamentos,
+  atualizarLancamento, atualizarTransferencia, criarLancamento, criarTransferencia,
+  excluirLancamento, excluirTransferencia, LancamentoNaoSuportadoError, listarCategorias,
+  listarContas, listarLancamentos,
 } from '../../services/financas';
 import {
   CategoriaFinanceira, ContaFinanceira, LancamentoFinanceiro, LancamentoFinanceiroCriacao,
-  ROTULOS_TIPO_LANCAMENTO,
+  ROTULOS_TIPO_LANCAMENTO, TransferenciaCriacao,
 } from '../../types/financas';
 import { formatarDataApi } from '../../domain/financas/data';
 import { caminhoCategoria } from '../../domain/financas/lancamentos';
+import {
+  agruparLancamentos, TransferenciaConsolidada,
+} from '../../domain/financas/transferencias';
 import { formatarCentavos, moedaValida } from '../../domain/financas/dinheiro';
 import { chaveIdempotencia } from '../../domain/financas/idempotencia';
 import { ErroDeFormulario, traduzirErroDeTransporte } from '../../domain/financas/problema-api';
@@ -26,9 +30,9 @@ import { ModuloSeletor } from './ModuloSeletor';
 /** Converte o erro do transporte no que a tela exibe; `detail`/corpo cru nunca são lidos. */
 function problemaDe(erro: unknown): ErroDeFormulario {
   if (erro instanceof LancamentoNaoSuportadoError) {
-    // D35: fail closed explícito, sem dado, até a F1-T04/T07-mobile exibirem transferência/ajuste.
+    // D35/D44: fail closed explícito, sem dado, até a F1-T07-mobile exibir ajustes.
     return {
-      mensagem: 'Esta versão do app ainda não exibe transferências ou ajustes. '
+      mensagem: 'Esta versão do app ainda não exibe ajustes. '
         + 'Atualize o app para ver todos os lançamentos.',
       campos: {},
     };
@@ -108,13 +112,100 @@ function LinhaLancamento({ lancamento, contas, categorias, bloqueado, onEditar, 
 }
 
 /**
- * Lançamentos financeiros no app (F1-T03-mobile, contrato §8).
+ * Valor da transferência para exibição: formatado e **sem sinal** — a transferência é neutra e não entra
+ * em receitas/despesas (RN-020/RN-022). Nenhuma soma é feita aqui.
+ */
+function valorTransferenciaFormatado(transferencia: TransferenciaConsolidada): string {
+  if (!moedaValida(transferencia.moeda)) return '—';
+  try {
+    return formatarCentavos(transferencia.valorCentavos, transferencia.moeda);
+  } catch {
+    return '—';
+  }
+}
+
+function textoStatus(pagoEm: string | null): string {
+  return pagoEm === null
+    ? 'Pendente' : `Pago em ${formatarDataApi(pagoEm) ?? pagoEm}`;
+}
+
+/** Alvo da confirmação de exclusão: o lançamento comum ou a transferência (unidade `grupoId`). */
+type AlvoExclusao =
+  | { tipo: 'LANCAMENTO'; lancamento: LancamentoFinanceiro }
+  | { tipo: 'TRANSFERENCIA'; transferencia: TransferenciaConsolidada };
+
+/**
+ * Linha única de uma transferência (F1-T04/RF-03).
+ *
+ * Mostra `Origem → Destino`, valor sem sinal e status por `pagoEm`; o par `completa` é editável/excluível
+ * e o `parcial`/`divergente` fica somente leitura com o motivo explícito — o cliente nunca escolhe uma
+ * perna/versão nem recalcula o valor (D134/D143 do web).
+ */
+function LinhaTransferencia({ transferencia, contas, bloqueado, onEditar, onExcluir }: {
+  transferencia: TransferenciaConsolidada;
+  contas: ContaFinanceira[];
+  bloqueado: boolean;
+  onEditar: (transferencia: TransferenciaConsolidada) => void;
+  onExcluir: (transferencia: TransferenciaConsolidada) => void;
+}) {
+  const { colors } = useTheme();
+  const descricao = String(transferencia.descricao);
+  const origem = contas.find(item => item.id === transferencia.contaOrigemId) ?? null;
+  const destino = contas.find(item => item.id === transferencia.contaDestinoId) ?? null;
+  const nomeOrigem = origem ? String(origem.nome) : '—';
+  const nomeDestino = destino ? String(destino.nome) : '—';
+  const data = formatarDataApi(transferencia.data) ?? '—';
+  const status = textoStatus(transferencia.pagoEm);
+  const completa = transferencia.estado === 'completa';
+  const rotulo = `${descricao} (${nomeOrigem} → ${nomeDestino}, ${data})`;
+  const contaArquivada = !!origem?.arquivada || !!destino?.arquivada;
+  return <PremiumCard style={{ gap: tokens.space.sm }}>
+    <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Label size="subtitle" weight="bold" numberOfLines={1}>{descricao}</Label>
+        <Label muted size="micro" numberOfLines={1}>
+          {data} · {nomeOrigem} → {nomeDestino}
+        </Label>
+        <Row>
+          <Badge title="Transferência" tone="primary" />
+          <Badge title={status} tone={transferencia.pagoEm === null ? 'warning' : 'success'} />
+          {transferencia.estado === 'parcial'
+            ? <Badge title="Par incompleto" tone="danger" /> : null}
+          {transferencia.estado === 'divergente'
+            ? <Badge title="Versões divergentes" tone="danger" /> : null}
+          {contaArquivada ? <Badge title="Conta arquivada" tone="muted" /> : null}
+        </Row>
+        {transferencia.estado === 'parcial' ? <Label muted size="micro">
+          Par incompleto: a outra perna não veio na lista. Recarregue a lista e tente de novo; se
+          persistir, avise o suporte.
+        </Label> : null}
+        {transferencia.estado === 'divergente' ? <Label muted size="micro">
+          Versões divergentes: recarregue a lista e tente de novo; se persistir, avise o suporte.
+        </Label> : null}
+      </View>
+      <Label weight="bold" style={{ fontVariant: ['tabular-nums'], color: colors.text }}>
+        {valorTransferenciaFormatado(transferencia)}
+      </Label>
+    </Row>
+    <Row>
+      <IconButton icon="edit-2" label={`Editar transferência ${rotulo}`}
+        disabled={bloqueado || !completa} onPress={() => onEditar(transferencia)} />
+      <IconButton icon="trash-2" tone="danger" label={`Excluir transferência ${rotulo}`}
+        disabled={bloqueado || !completa} onPress={() => onExcluir(transferencia)} />
+    </Row>
+  </PremiumCard>;
+}
+
+/**
+ * Lançamentos financeiros no app (F1-T03/F1-T04, contrato §8).
  *
  * Carrega em conjunto lançamentos + contas + categorias (com `incluirArquivadas=true`), lista na
- * **ordem do servidor** (`data desc`, `id desc`) sem reordenar/filtrar/somar, cria com
- * `Idempotency-Key` por envio (RN-100), edita com a `versao` lida (RN-103) e exclui. É a aba
- * existente da barra (ADR-0003: cinco abas fixas); a consulta filtrada/paginada é da F1-T06 e não
- * é usada aqui. Nenhum valor financeiro é calculado ou persistido no aparelho.
+ * **ordem do servidor** (`data desc`, `id desc`) sem reordenar/filtrar/somar, consolida as duas pernas de
+ * uma transferência em **uma linha neutra**, cria lançamento comum ou transferência com
+ * `Idempotency-Key` por envio (RN-100), edita com a `versao` lida (RN-103) e exclui pela unidade
+ * (`grupoId` na transferência). É a aba existente da barra (ADR-0003: cinco abas fixas); a consulta
+ * filtrada/paginada é da F1-T06 e não é usada aqui. Nenhum valor financeiro é calculado ou persistido
+ * no aparelho.
  */
 export default function LancamentosScreen() {
   const { session, expire } = useAuth();
@@ -136,7 +227,9 @@ export default function LancamentosScreen() {
   const [formAberto, setFormAberto] = useState(false);
   const [formChave, setFormChave] = useState(0);
   const [editando, setEditando] = useState<LancamentoFinanceiro | null>(null);
-  const [confirmando, setConfirmando] = useState<LancamentoFinanceiro | null>(null);
+  const [editandoTransferencia, setEditandoTransferencia] =
+    useState<TransferenciaConsolidada | null>(null);
+  const [confirmando, setConfirmando] = useState<AlvoExclusao | null>(null);
   const [esperaSegundos, setEsperaSegundos] = useState<number | null>(null);
 
   const geracao = useRef(0);
@@ -190,6 +283,7 @@ export default function LancamentosScreen() {
     setCategorias([]);
     setFormAberto(false);
     setEditando(null);
+    setEditandoTransferencia(null);
     setErro(null);
     setErroCarga(null);
     setFeedback(null);
@@ -209,6 +303,7 @@ export default function LancamentosScreen() {
     chavePendente.current = null;
     limparMensagens();
     setEditando(null);
+    setEditandoTransferencia(null);
     setFormAberto(true);
     setFormChave(chave => chave + 1);
   }
@@ -217,7 +312,20 @@ export default function LancamentosScreen() {
     if (acoesBloqueadas || erroCarga) return;
     chavePendente.current = null;
     limparMensagens();
+    setEditandoTransferencia(null);
     setEditando(lancamento);
+    setFormAberto(true);
+    setFormChave(chave => chave + 1);
+  }
+
+  function abrirEdicaoTransferencia(transferencia: TransferenciaConsolidada) {
+    if (acoesBloqueadas || erroCarga) return;
+    // Só o par canônico e com grupo conhecido é editável; os demais já vêm com a ação desabilitada.
+    if (transferencia.estado !== 'completa' || !transferencia.grupoId) return;
+    chavePendente.current = null;
+    limparMensagens();
+    setEditando(null);
+    setEditandoTransferencia(transferencia);
     setFormAberto(true);
     setFormChave(chave => chave + 1);
   }
@@ -227,11 +335,12 @@ export default function LancamentosScreen() {
     // com payload idêntico (D42). A retentativa sem fechar continua reusando a mesma chave.
     chavePendente.current = null;
     setEditando(null);
+    setEditandoTransferencia(null);
     setFormAberto(false);
     setFormChave(chave => chave + 1);
   }
 
-  function chaveDoEnvio(dados: LancamentoFinanceiroCriacao): string {
+  function chaveDoEnvio(dados: LancamentoFinanceiroCriacao | TransferenciaCriacao): string {
     const impressao = JSON.stringify(dados);
     const atual = chavePendente.current;
     if (!atual || atual.impressao !== impressao) {
@@ -254,6 +363,14 @@ export default function LancamentosScreen() {
     if (editando?.id !== lancamentoId) return;
     chavePendente.current = null;
     setEditando(null);
+    setFormAberto(false);
+    setFormChave(chave => chave + 1);
+  }
+
+  function removerEdicaoTransferenciaSeFor(grupoId: string) {
+    if (editandoTransferencia?.grupoId !== grupoId) return;
+    chavePendente.current = null;
+    setEditandoTransferencia(null);
     setFormAberto(false);
     setFormChave(chave => chave + 1);
   }
@@ -311,6 +428,26 @@ export default function LancamentosScreen() {
     setErro(problema.mensagem);
   }
 
+  function tratarErroDeAcaoTransferencia(e: unknown, grupoId: string) {
+    const problema = problemaDe(e);
+    const status = statusDe(e);
+    setConfirmando(null);
+
+    if (status === 401) {
+      chavePendente.current = null;
+      fecharFormulario();
+      if (token) expire(token);
+    }
+    if (status === 409 || status === 404) {
+      removerEdicaoTransferenciaSeFor(grupoId);
+      void carregar(true);
+    }
+    if (status === 429 && e instanceof ApiError && e.retryAfterSegundos !== null) {
+      iniciarEspera(e.retryAfterSegundos);
+    }
+    setErro(problema.mensagem);
+  }
+
   async function salvar(dados: LancamentoFinanceiroCriacao) {
     if (!server || !token || enviando.current || acoesBloqueadas) return;
     enviando.current = true;
@@ -324,6 +461,33 @@ export default function LancamentosScreen() {
       } else {
         await criarLancamento(server, token, dados, chaveDoEnvio(dados));
         setFeedback('Lançamento criado.');
+      }
+      chavePendente.current = null;
+      fecharFormulario();
+      await carregar();
+    } catch (e) {
+      tratarErroDeEscrita(e, !!edicao);
+    } finally {
+      enviando.current = false;
+      if (montado.current) setSalvando(false);
+    }
+  }
+
+  async function salvarTransferencia(dados: TransferenciaCriacao) {
+    if (!server || !token || enviando.current || acoesBloqueadas) return;
+    const edicao = editandoTransferencia;
+    if (edicao && !edicao.grupoId) return;
+    enviando.current = true;
+    limparMensagens();
+    setSalvando(true);
+    try {
+      if (edicao && edicao.grupoId) {
+        await atualizarTransferencia(server, token, edicao.grupoId,
+          { ...dados, versao: edicao.versao });
+        setFeedback('Transferência atualizada.');
+      } else {
+        await criarTransferencia(server, token, dados, chaveDoEnvio(dados));
+        setFeedback('Transferência criada.');
       }
       chavePendente.current = null;
       fecharFormulario();
@@ -354,12 +518,58 @@ export default function LancamentosScreen() {
     }
   }
 
+  async function executarExclusaoTransferencia(
+    transferencia: TransferenciaConsolidada,
+    mensagem: string,
+  ) {
+    if (!server || !token || acoesBloqueadas || acaoEmVoo.current) return;
+    if (!transferencia.grupoId) return;
+    const grupoId = transferencia.grupoId;
+    acaoEmVoo.current = true;
+    limparMensagens();
+    setOcupado(true);
+    try {
+      await excluirTransferencia(server, token, grupoId);
+      setFeedback(mensagem);
+      removerEdicaoTransferenciaSeFor(grupoId);
+      await carregar(true);
+    } catch (e) {
+      tratarErroDeAcaoTransferencia(e, grupoId);
+    } finally {
+      acaoEmVoo.current = false;
+      if (montado.current) setOcupado(false);
+    }
+  }
+
   if (!session) return null;
 
-  const total = lancamentos.length;
+  const linhas = agruparLancamentos(lancamentos);
+  const total = linhas.length;
   const indisponivel = acoesBloqueadas || !!erroCarga;
 
-  return <Screen title="Lançamentos" eyebrow="FINANÇAS" subtitle="Receitas e despesas do seu dia a dia."
+  function nomeDaConta(id: number | null): string {
+    const conta = contas.find(item => item.id === id) ?? null;
+    return conta ? String(conta.nome) : '—';
+  }
+
+  function mensagemDaExclusao(alvo: AlvoExclusao | null): string {
+    if (!alvo) return '';
+    if (alvo.tipo === 'LANCAMENTO') {
+      return `“${String(alvo.lancamento.descricao)}” será excluído definitivamente. `
+        + 'Esta ação não pode ser desfeita.';
+    }
+    const transferencia = alvo.transferencia;
+    return `A transferência “${String(transferencia.descricao)}” `
+      + `(${nomeDaConta(transferencia.contaOrigemId)} → ${nomeDaConta(transferencia.contaDestinoId)}, `
+      + `${formatarDataApi(transferencia.data) ?? '—'}) será excluída definitivamente, nas duas contas. `
+      + 'Esta ação não pode ser desfeita.';
+  }
+
+  const confirmandoTransferencia = confirmando?.tipo === 'TRANSFERENCIA';
+  const tituloExclusao = confirmandoTransferencia ? 'Excluir transferência?' : 'Excluir lançamento?';
+  const rotuloConfirmar = confirmandoTransferencia ? 'Excluir transferência' : 'Excluir lançamento';
+
+  return <Screen title="Lançamentos" eyebrow="FINANÇAS" subtitle="Receitas, despesas e transferências."
     headerExtra={<ModuloSeletor />}
     refreshing={!formAberto && carregando && lancamentos.length > 0}
     onRefresh={formAberto ? undefined : () => { void carregar(); }}
@@ -374,10 +584,12 @@ export default function LancamentosScreen() {
 
     {erroCarga ? <ErrorState message={erroCarga} retry={() => { void carregar(); }} /> : <>
       {formAberto ? <LancamentoFormulario key={formChave} lancamento={editando}
+        transferencia={editandoTransferencia}
         contas={contas} categorias={categorias} salvando={salvando}
         bloqueado={acoesBloqueadas} esperaSegundos={esperaSegundos}
         erroGeral={erro} errosCampo={errosCampo}
         onSalvar={dados => { void salvar(dados); }}
+        onSalvarTransferencia={dados => { void salvarTransferencia(dados); }}
         onCancelar={fecharFormulario}
         onEditar={limparMensagens} /> : null}
 
@@ -386,7 +598,7 @@ export default function LancamentosScreen() {
 
       {!carregando && lancamentos.length === 0 && !formAberto ? <EmptyState
         title="Nenhum lançamento por aqui"
-        detail="Registre sua primeira receita ou despesa para acompanhar o seu dinheiro."
+        detail="Registre sua primeira receita, despesa ou transferência para acompanhar o seu dinheiro."
         icon="list"
         action={<Button title="Criar lançamento" icon="plus" variant="soft" compact
           onPress={abrirNova} />} /> : null}
@@ -394,23 +606,34 @@ export default function LancamentosScreen() {
       {total > 0 ? <SectionHeader title="Todos os lançamentos"
         subtitle={`${total} ${total === 1 ? 'lançamento' : 'lançamentos'}`} /> : null}
 
-      {lancamentos.map(lancamento => <LinhaLancamento key={lancamento.id} lancamento={lancamento}
-        contas={contas} categorias={categorias} bloqueado={acoesBloqueadas}
-        onEditar={abrirEdicao}
-        onExcluir={alvo => { if (!acoesBloqueadas) setConfirmando(alvo); }} />)}
+      {linhas.map(linha => linha.tipo === 'LANCAMENTO'
+        ? <LinhaLancamento key={`lancamento-${linha.lancamento.id}`} lancamento={linha.lancamento}
+          contas={contas} categorias={categorias} bloqueado={acoesBloqueadas}
+          onEditar={abrirEdicao}
+          onExcluir={alvo => {
+            if (!acoesBloqueadas) setConfirmando({ tipo: 'LANCAMENTO', lancamento: alvo });
+          }} />
+        : <LinhaTransferencia key={`transferencia-${linha.transferencia.chave}`}
+          transferencia={linha.transferencia} contas={contas} bloqueado={acoesBloqueadas}
+          onEditar={abrirEdicaoTransferencia}
+          onExcluir={alvo => {
+            if (!acoesBloqueadas) setConfirmando({ tipo: 'TRANSFERENCIA', transferencia: alvo });
+          }} />)}
     </>}
 
-    <Confirm visible={!!confirmando} title="Excluir lançamento?" confirmLabel="Excluir lançamento"
+    <Confirm visible={!!confirmando} title={tituloExclusao} confirmLabel={rotuloConfirmar}
       busy={ocupado}
-      message={confirmando
-        ? `“${String(confirmando.descricao)}” será excluído definitivamente. Esta ação não pode ser desfeita.`
-        : ''}
+      message={mensagemDaExclusao(confirmando)}
       onCancel={() => setConfirmando(null)}
       onConfirm={() => {
         const alvo = confirmando;
         if (!alvo) return;
         setConfirmando(null);
-        void executarAcao(alvo, 'Lançamento excluído.');
+        if (alvo.tipo === 'TRANSFERENCIA') {
+          void executarExclusaoTransferencia(alvo.transferencia, 'Transferência excluída.');
+        } else {
+          void executarAcao(alvo.lancamento, 'Lançamento excluído.');
+        }
       }} />
   </Screen>;
 }

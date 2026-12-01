@@ -2,6 +2,7 @@ import {
   CategoriaFinanceira,
   ContaFinanceira,
   TipoLancamento,
+  TipoLancamentoComum,
 } from '../../types/financas';
 import { dataApiValida, formatarDataApi } from './data';
 import { invisiveisPresentes, nomeTextoValido } from './contas';
@@ -27,9 +28,17 @@ export const VALOR_MAXIMO_CENTAVOS = 10_000_000_000_000;
 const CONTROLE_OBSERVACAO = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
 const HTML = /[<>]/;
 
-/** `true` somente para os dois tipos de lançamento do contrato desta tarefa. */
-export function tipoLancamentoValido(valor: unknown): valor is TipoLancamento {
+/** `true` somente para os dois tipos de lançamento criados/editados por esta tela. */
+export function tipoLancamentoValido(valor: unknown): valor is TipoLancamentoComum {
   return valor === 'RECEITA' || valor === 'DESPESA';
+}
+
+/**
+ * `true` para todo tipo exibido pela lista: receita, despesa e a perna de transferência (F1-T04).
+ * `AJUSTE` continua fora do contrato desta versão (F1-T07) e é tratado como não suportado.
+ */
+export function tipoLancamentoFinanceiroValido(valor: unknown): valor is TipoLancamento {
+  return tipoLancamentoValido(valor) || valor === 'TRANSFERENCIA';
 }
 
 /** Descrição: mesma defesa de texto das contas/categorias, com o limite de 200 da borda (RC-05). */
@@ -119,7 +128,7 @@ export function contasParaLancamento(
  */
 export function categoriasParaLancamento(
   categorias: readonly CategoriaFinanceira[],
-  tipo: TipoLancamento,
+  tipo: TipoLancamentoComum,
   categoriaAtualId: number | null | undefined,
 ): CategoriaFinanceira[] {
   return categorias.filter(categoria => categoria.natureza === tipo
