@@ -68,3 +68,35 @@
   dono/F1-T10 sobre a `message` do 409 `CATEGORIA_COM_SUBCATEGORIAS` no backend (arquivar não libera a exclusão);
   401 dos providers/cache HTTP/backup seguem com F1-T10-mobile/3.4/LGPD. Sem dependência nova, sem migration e
   nenhum arquivo de Tarefas/shell alterado.
+
+## F1-T03-mobile — lançamentos (receita/despesa, pago/pendente) ✅ (2026-12-01)
+
+- **Risco:** sim (primeira tela com **valor de lançamento**, escrita financeira, `Idempotency-Key`, `versao` e
+  contrato `POST/PUT/DELETE /api/financas/lancamentos`).
+- **Spec:** `../organiza-ai-web/docs/specs/F1-T03-lancamentos.md` (Aprovada; §8 contrato, §4 RN-001/012/013/014, §6,
+  §13 referência web). ADR-0003.
+- **Commits:** `17991cc` (entrega) e `5651609` (correções da rodada 1 de revisão/auditoria).
+- **Entregue:** a aba **Lançamentos** (já existente como casca — sem sexta aba) com lista na ordem do servidor (sinal
+  de exibição pelo tipo, data pt-BR, conta, caminho da categoria, pago/pendente por `pagoEm`) e formulário de
+  receita/despesa (`CampoDinheiro` em centavos, `CampoData`, conta, categoria filtrada pela natureza, observação,
+  "Já foi pago"). Serviço/tipos em `src/services/financas.ts` e `src/types/financas.ts`; domínio em
+  `src/domain/financas/lancamentos.ts`; telas em `src/features/financas/{LancamentosScreen,LancamentoFormulario}.tsx`.
+- **Regras respeitadas:** nenhum cálculo financeiro (sinal só de exibição); `pagoEm` nulo = pendente e preservado na
+  edição; conta/categoria arquivada **só** na edição do lançamento que já a usa; aviso de RN-014 sem bloquear;
+  `Idempotency-Key` só no POST e **por sessão do formulário**; nada em `AsyncStorage`/`SecureStore` (teste negativo);
+  401 delega ao `expire` na carga, escrita e exclusão.
+- **Revisão:** `reviewer` **aprovado com ressalvas** (1 médio: formulário editável durante o envio) e
+  `security-auditor` **sem achado bloqueante/alto/médio** (2 baixos: chave sobrevivendo ao fechamento; escopo do
+  RA8). Corrigidos: campos desabilitados durante o envio, chave por sessão do formulário (Lançamentos, Contas e
+  Categorias), pull-to-refresh desligado com formulário aberto, RA8 estendido a descrição/valor/observação na
+  criação, falha fechada de `TRANSFERENCIA`/`AJUSTE` com mensagem própria (D35/D44) e testes de pago/pendente na
+  edição e do 422 `CONSULTA_MUITO_AMPLA`.
+- **Gate:** `npm run verify` full **verde** (rodado pelo executor e de novo pelo orquestrador em `5651609`) —
+  **30 suítes / 349 testes**, typecheck, lint e export Web/iOS/Android.
+- **Limitações/pendências:** validação visual/leitor de tela em aparelho físico; **a lista falha fechada** com
+  `TRANSFERENCIA`/`AJUSTE` até `F1-T04-mobile`/`F1-T07-mobile` — condição registrada: a flag
+  `app.modulos.financas.habilitado` continua `false` até lá; teto de 1.000/`CONSULTA_MUITO_AMPLA` e virtualização da
+  lista ficam com a `F1-T06-mobile`; 429 por instância; 401 dos providers, cache HTTP e backup do token seguem com
+  F1-T10/3.4/LGPD. Sem dependência nova, sem migration e nenhum arquivo de Tarefas/shell alterado.
+- **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T03 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
+  `organiza-ai-web`).
