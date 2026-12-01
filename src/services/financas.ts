@@ -41,6 +41,22 @@ export function modulos(server: string, token: string): Promise<ModulosResposta>
 
 const CONTAS = '/financas/contas';
 
+/**
+ * Caminho de um recurso financeiro por id.
+ *
+ * O `id` vem da resposta da API e é interpolado nas URLs de escrita; um valor fora do contrato
+ * (não inteiro, zero, negativo ou acima do inteiro seguro) é recusado **antes** de qualquer `fetch`
+ * (defesa em profundidade — a lista já valida cada item). A mensagem é genérica e nunca exibida crua.
+ */
+function caminhoFinanceiro(base: string, id: number): string {
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Identificador inválido.');
+  return `${base}/${id}`;
+}
+
+function caminhoConta(id: number): string {
+  return caminhoFinanceiro(CONTAS, id);
+}
+
 /** `criadoEm`/`atualizadoEm`/`arquivadoEm` chegam como timestamp ISO (ex.: `2026-11-29T15:04:05.123456Z`). */
 const DATA_HORA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
@@ -133,7 +149,7 @@ export function atualizarConta(
   id: number,
   dados: ContaFinanceiraAtualizacao,
 ): Promise<ContaFinanceira> {
-  return request<ContaFinanceira>(server, `${CONTAS}/${id}`, {
+  return request<ContaFinanceira>(server, caminhoConta(id), {
     method: 'PUT',
     body: JSON.stringify(dados),
   }, token);
@@ -141,20 +157,25 @@ export function atualizarConta(
 
 /** `POST /api/financas/contas/{id}/arquivar` — idempotente, sem corpo (RF-08). */
 export function arquivar(server: string, token: string, id: number): Promise<ContaFinanceira> {
-  return request<ContaFinanceira>(server, `${CONTAS}/${id}/arquivar`, { method: 'POST' }, token);
+  return request<ContaFinanceira>(server, `${caminhoConta(id)}/arquivar`, { method: 'POST' }, token);
 }
 
 /** `POST /api/financas/contas/{id}/desarquivar` — a conta volta a ser editável (RF-08). */
 export function desarquivar(server: string, token: string, id: number): Promise<ContaFinanceira> {
-  return request<ContaFinanceira>(server, `${CONTAS}/${id}/desarquivar`, { method: 'POST' }, token);
+  return request<ContaFinanceira>(
+    server, `${caminhoConta(id)}/desarquivar`, { method: 'POST' }, token);
 }
 
 /** `DELETE /api/financas/contas/{id}` — 204; inexistente/outro espaço responde 404 (RF-07). */
 export function excluirConta(server: string, token: string, id: number): Promise<void> {
-  return request<void>(server, `${CONTAS}/${id}`, { method: 'DELETE' }, token);
+  return request<void>(server, caminhoConta(id), { method: 'DELETE' }, token);
 }
 
 const CATEGORIAS = '/financas/categorias';
+
+function caminhoCategoria(id: number): string {
+  return caminhoFinanceiro(CATEGORIAS, id);
+}
 
 /**
  * Confere o item de categoria antes de a resposta virar árvore na tela.
@@ -249,7 +270,7 @@ export function atualizarCategoria(
   id: number,
   dados: CategoriaFinanceiraAtualizacao,
 ): Promise<CategoriaFinanceira> {
-  return request<CategoriaFinanceira>(server, `${CATEGORIAS}/${id}`, {
+  return request<CategoriaFinanceira>(server, caminhoCategoria(id), {
     method: 'PUT',
     body: JSON.stringify(dados),
   }, token);
@@ -262,7 +283,7 @@ export function arquivarCategoria(
   id: number,
 ): Promise<CategoriaFinanceira> {
   return request<CategoriaFinanceira>(
-    server, `${CATEGORIAS}/${id}/arquivar`, { method: 'POST' }, token);
+    server, `${caminhoCategoria(id)}/arquivar`, { method: 'POST' }, token);
 }
 
 /** `POST /api/financas/categorias/{id}/desarquivar` — a categoria volta a ser editável (RF-08). */
@@ -272,10 +293,10 @@ export function desarquivarCategoria(
   id: number,
 ): Promise<CategoriaFinanceira> {
   return request<CategoriaFinanceira>(
-    server, `${CATEGORIAS}/${id}/desarquivar`, { method: 'POST' }, token);
+    server, `${caminhoCategoria(id)}/desarquivar`, { method: 'POST' }, token);
 }
 
 /** `DELETE /api/financas/categorias/{id}` — 204; inexistente/outro espaço responde 404 (RF-07). */
 export function excluirCategoria(server: string, token: string, id: number): Promise<void> {
-  return request<void>(server, `${CATEGORIAS}/${id}`, { method: 'DELETE' }, token);
+  return request<void>(server, caminhoCategoria(id), { method: 'DELETE' }, token);
 }

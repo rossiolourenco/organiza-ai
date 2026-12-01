@@ -37,3 +37,34 @@
   Tarefas/shell alterado.
 - **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T01 ✅ (três partes) e `docs/PROGRESS.md` com a `-mobile`
   (sem commit no `organiza-ai-web`).
+
+## F1-T02-mobile — categorias financeiras (CRUD 2 níveis + arquivamento) ✅ (2026-12-01)
+
+- **Risco:** sim (contrato `POST/PUT/DELETE/arquivar/desarquivar` de categorias, `Idempotency-Key`, `versao` e
+  navegação do módulo).
+- **Spec:** `../organiza-ai-web/docs/specs/F1-T02-categorias-financeiras.md` (Aprovada; §8 é o contrato, §4/§6 e a
+  entrega `-web` como referência). ADR-0003.
+- **Commits:** `269e54e` (entrega) e o commit local seguinte com as correções da rodada 1 de revisão/auditoria.
+- **Entregue:** `src/types/financas.ts` (DTOs de categoria); domínio em `src/domain/financas/categorias.ts`
+  (nome/natureza/pai, `agruparCategorias`, `arquivadaComMesmoNome`, `resumoSubcategorias`); serviço em
+  `src/services/financas.ts` (listar com `incluirArquivadas`, criar com `Idempotency-Key`, atualizar com `versao`,
+  arquivar/desarquivar, excluir e validação de cada item); `CategoriasScreen`/`CategoriaFormulario`/`iconesCategoria`
+  em `src/features/financas/`; rota `app/(main)/financas/categorias.tsx` como aba **oculta** (`href: null`) e o
+  cartão do Planejar passou a abrir a tela (as cinco abas do ADR-0003 continuam iguais).
+- **Regras respeitadas:** `PUT` sem `natureza`/`categoriaPaiId`; `Idempotency-Key` só no POST; 409 duplicada
+  explicado por campo + nome reservado por arquivada; 409/404 encerram a edição; 429 pelo `Retry-After`; 401 na
+  carga/escrita/ação delega ao `expire`; nada em `AsyncStorage`/`SecureStore`; sem cálculo financeiro.
+- **Revisão:** `reviewer` **aprovado com ressalvas**; `security-auditor` **sem achado bloqueante/alto** (3 baixos).
+  Correções: confirmação de exclusão alinhada ao 409 real (arquivar não libera a raiz), prova da ausência da
+  `Idempotency-Key` fora do POST (contas e categorias), 401 na carga testado e SM10 ajustado, guarda de id antes do
+  `fetch` (`caminhoConta`/`caminhoCategoria`), RA8 ampliado a nomes livres de categoria e ramo inalcançável
+  removido. Decisões D18–D27 (entrega) e D28–D33 (rodada 1).
+- **Gate:** `npm run verify` full **verde** (rodado pelo executor no commit de correções) — **27 suítes / 280
+  testes** (276 na entrega + 4 da rodada 1), typecheck, lint e export Web/iOS/Android. Nenhum teste existente
+  enfraquecido.
+- **Limitações/pendências:** validação visual/leitor de tela em aparelho físico; lista sem paginação (A3) e órfãs
+  de página; mover categoria de nível fora de escopo; slug de ícone fora do catálogo mostra só a cor; 409
+  `CATEGORIA_COM_LANCAMENTOS` (F1-T03) exibido pela `message`; 429 por instância (DD-02); observação para o
+  dono/F1-T10 sobre a `message` do 409 `CATEGORIA_COM_SUBCATEGORIAS` no backend (arquivar não libera a exclusão);
+  401 dos providers/cache HTTP/backup seguem com F1-T10-mobile/3.4/LGPD. Sem dependência nova, sem migration e
+  nenhum arquivo de Tarefas/shell alterado.

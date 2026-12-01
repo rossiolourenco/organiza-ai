@@ -154,8 +154,6 @@ export function CategoriaFormulario({
   function escolherNatureza(valor: NaturezaCategoria) {
     if (naturezTravada) return;
     setNatureza(valor);
-    // A lista de raízes é filtrada pela natureza: um pai de outra natureza deixaria de aparecer.
-    if (paiId !== null) setPaiId(null);
     limparErrosDoServidor();
   }
 

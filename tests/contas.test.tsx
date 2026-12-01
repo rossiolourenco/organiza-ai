@@ -183,6 +183,15 @@ describe('ContasScreen — lista', () => {
     expect(screen.queryByText('Resposta inesperada do servidor.')).toBeNull();
     expect(screen.getByLabelText('Tentar novamente')).toBeTruthy();
   });
+
+  it('401 na carga encerra a sessão e não renderiza a lista', async () => {
+    comModulos(async () => resposta({ code: 'NAO_AUTENTICADO', message: 'Sessão expirada.' }, 401));
+    renderContas();
+
+    await waitFor(() => expect(sessionStorage.write).toHaveBeenCalledWith(null));
+    expect(screen.queryByText('Conta corrente')).toBeNull();
+    expect(screen.queryByText('Sua primeira conta começa aqui')).toBeNull();
+  });
 });
 
 describe('ContasScreen — criação', () => {

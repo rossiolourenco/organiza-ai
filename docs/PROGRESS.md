@@ -34,6 +34,7 @@ _Última atualização: 2026-12-01_
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T02-mobile (rodada 1): confirmação de exclusão corrigida (arquivar subcategoria **não** libera excluir a raiz); prova de ausência da `Idempotency-Key` fora do POST (contas e categorias); 401 na carga (GET) testado e SM10 ajustado; guarda de id no ponto de interpolação (`caminhoConta`/`caminhoCategoria`); RA8 ampliado a nomes livres de categoria; ramo inalcançável removido; contagens alinhadas (F1-T01 223; F1-T02 280) | `docs/auto/DECISOES-F1.md` (D28–D33), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T02-mobile: Categorias em rota oculta (`href: null`) e hub do Planejar; lista única com `incluirArquivadas=true` e toggle ligado por padrão; árvore despesa → receita montada no cliente com contagem de arquivadas; `PUT` sem `natureza`/`categoriaPaiId`; `Idempotency-Key` só no POST com reuso por impressão; 409 `CATEGORIA_DUPLICADA` com sufixo de nome reservado por arquivada; validação de item no rigor das contas (inclusive auto-referência); slug de ícone mapeado para o Feather; 409/404 encerram a edição, 401 descarta a chave e 429 bloqueia pelo `Retry-After` | `docs/auto/DECISOES-F1.md` (D18–D27), spec `F1-T02` §8 |
 | 2026-12-01 | F1-T01-mobile: Contas em rota oculta (`href: null`) + hub no Planejar; lista única com `incluirArquivadas=true`; `Idempotency-Key` por envio (reuso por impressão do payload); sinal do saldo explícito; `PUT` sem `moeda` com `versao`; 409/404 encerram a edição e recarregam; 429 bloqueia pelo `Retry-After`; fallback da chave sem Web Crypto; 401 delega ao `expire` | `docs/auto/DECISOES-F1.md` (D1–D9), spec `F1-T01` §8 |
 | 2026-12-01 | F1-T01-mobile (correções da revisão): threat model atualizado (M4 `Mitigado` só em Contas; M3 permanece `Parcial` com a rota/deep link cobertos; M5/SM8 **Aceito RA8**); validação dos itens da API e rótulo de tipo sem protótipo; erro de `nome` anunciado; `Retry-After` também em ações; chave renovada em 422; mensagens genéricas; testes de 409/404 no POST, `errors[]` de cor/ícone, storage zero e duplo envio | `docs/auto/DECISOES-F1.md` (D10–D14), `docs/financas/THREAT-MODEL-MOBILE.md` |
@@ -88,10 +89,22 @@ _Última atualização: 2026-12-01_
   `AuthProvider`/`SettingsProvider`/`FocusProvider`, backup do token, falha ao limpar sessão, decisão do R14/pinning
   e os gaps M8/M10; com **3.4** o parse do corpo de 5xx (SM2) e `normalizeServer`; com **LGPD** os caches locais
   (SM12/RA2/RA6). Registrado no `THREAT-MODEL-MOBILE.md`.
-- F1-T02-mobile (2026-12-01): a tela de Categorias repete o 401 na própria tela (chama `expire`, fecha o formulário
-  e descarta a chave), não usa `usuarioId` e não persiste categoria; os gaps de providers/cache/backup seguem com
-  **F1-T10-mobile/3.4/LGPD**. `npm run verify` full **verde** (27 suítes / 276 testes, typecheck, lint e export
-  Web/iOS/Android); commit local na `fase/F1`, sem push. Nenhum teste existente foi alterado.
+- F1-T02-mobile (2026-12-01): a tela de Categorias repete o 401 na própria tela (carga, escrita e ações chamam
+  `expire`; a escrita/ação fecha o formulário e descarta a chave), não usa `usuarioId` e não persiste categoria; os
+  gaps de providers/cache/backup seguem com **F1-T10-mobile/3.4/LGPD**. `npm run verify` full **verde** (27 suítes /
+  280 testes, typecheck, lint e export Web/iOS/Android); commit local na `fase/F1`, sem push. Nenhum teste existente
+  foi alterado/desativado.
+- F1-T02-mobile (rodada 1): confirmação de exclusão corrigida (arquivar subcategoria **não** libera excluir a raiz),
+  prova de ausência da `Idempotency-Key` em `PUT`/`DELETE`/`arquivar`/`desarquivar` (contas e categorias), 401 na
+  carga testado, guarda de id antes do `fetch` (`caminhoConta`/`caminhoCategoria`), RA8 ampliado a nomes livres de
+  categoria e ramo inalcançável removido — decisões D28–D33.
+- F1-T02-mobile (observação para o dono/**F1-T10**, sem editar o web): a `message` do 409
+  `CATEGORIA_COM_SUBCATEGORIAS` do backend diz "Exclua ou arquive as subcategorias antes", mas a exclusão da raiz
+  conta **qualquer** subcategoria (ativa ou arquivada) e arquivar não a libera; o texto da API pode ser ajustado no
+  `organiza-ai-web` numa tarefa futura. A UI já usa o texto correto.
+- F1-T02-mobile (RA8): a captura de tela/app switcher agora também expõe **nomes livres de categoria** digitados
+  pelo usuário (podem revelar dado sensível); risco segue **aceito** (média severidade), sem dependência nova e sem
+  mudar a decisão — revisar em F2/F1-T10.
 - F1-T02-mobile: validação em aparelho físico pendente (teclado sobre o formulário de categoria, leitor de tela
   nos grupos de natureza/categoria principal/cor/ícone, chips de raiz longa e confirmação de exclusão). Os testes
   cobrem comportamento, não o visual.
@@ -162,7 +175,10 @@ _Última atualização: 2026-12-01_
   categorias 60) sem mudar comportamento. Testes novos em
   `tests/{categorias,categorias-dominio,financas-categorias-servico}.test.*` + cenários de rota/aba em
   `tests/financas.test.tsx`; nenhum teste existente enfraquecido. Gate `npm run verify` full (typecheck, lint,
-  Jest e export) verde em 2026-12-01: **27 suítes / 276 testes**.
+  Jest e export) verde em 2026-12-01: **27 suítes / 280 testes** (276 na entrega + 4 da rodada 1).
+- F1-T02-mobile (rodada 1): testes novos de 401 na carga (contas e categorias), de recusa de id antes do `fetch`
+  na guarda `caminhoConta`/`caminhoCategoria` e de ausência da `Idempotency-Key` em `PUT`/`DELETE`/`arquivar`/
+  `desarquivar`; confirmação de exclusão alinhada ao 409 real. Decisões D28–D33; gate final 27/280.
 - No teste de navegação, o `fetch` mockado devolve `[]` para as rotas financeiras; o estado vazio de Categorias é
   usado para provar a rota oculta e o guard da flag.
 - A chave de idempotência e o `Retry-After` continuam sendo os mesmos utilitários da F1-T01; não há dependência

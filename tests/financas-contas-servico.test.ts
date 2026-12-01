@@ -188,6 +188,7 @@ describe('atualizarConta', () => {
     const [url, options] = fetchMock.mock.calls[0];
     expect(url).toBe('https://api.example.org/api/financas/contas/42');
     expect(options.method).toBe('PUT');
+    expect(options.headers).not.toHaveProperty('Idempotency-Key');
     expect(JSON.parse(options.body)).toEqual({ ...dados, cor: null, icone: null, versao: 3 });
   });
 
@@ -214,10 +215,12 @@ describe('arquivar/desarquivar/excluir', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.org/api/financas/contas/42/arquivar');
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST' });
     expect(fetchMock.mock.calls[0][1].body).toBeUndefined();
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty('Idempotency-Key');
 
     await desarquivar(SERVER, TOKEN, 42);
     expect(fetchMock.mock.calls[1][0]).toBe('https://api.example.org/api/financas/contas/42/desarquivar');
     expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'POST' });
+    expect(fetchMock.mock.calls[1][1].headers).not.toHaveProperty('Idempotency-Key');
   });
 
   it('exclui com DELETE e aceita 204', async () => {
@@ -225,5 +228,20 @@ describe('arquivar/desarquivar/excluir', () => {
     await expect(excluirConta(SERVER, TOKEN, 42)).resolves.toBeUndefined();
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.org/api/financas/contas/42');
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'DELETE' });
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty('Idempotency-Key');
+  });
+});
+
+describe('guarda de id das escritas de conta', () => {
+  it('recusa id fora do contrato antes de chamar a API', () => {
+    const dadosAtualizacao = { ...dados, versao: 3 };
+    for (const id of [0, -1, 1.5, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => atualizarConta(SERVER, TOKEN, id, dadosAtualizacao))
+        .toThrow('Identificador inválido.');
+      expect(() => arquivar(SERVER, TOKEN, id)).toThrow('Identificador inválido.');
+      expect(() => desarquivar(SERVER, TOKEN, id)).toThrow('Identificador inválido.');
+      expect(() => excluirConta(SERVER, TOKEN, id)).toThrow('Identificador inválido.');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

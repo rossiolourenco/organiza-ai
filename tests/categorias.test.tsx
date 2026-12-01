@@ -204,6 +204,15 @@ describe('CategoriasScreen — lista em dois níveis', () => {
     expect(screen.queryByText('Resposta inesperada do servidor.')).toBeNull();
     expect(screen.getByLabelText('Tentar novamente')).toBeTruthy();
   });
+
+  it('401 na carga encerra a sessão e não renderiza a lista', async () => {
+    comModulos(async () => resposta({ code: 'NAO_AUTENTICADO', message: 'Sessão expirada.' }, 401));
+    renderCategorias();
+
+    await waitFor(() => expect(sessionStorage.write).toHaveBeenCalledWith(null));
+    expect(screen.queryByText('Alimentação')).toBeNull();
+    expect(screen.queryByText('Nenhuma categoria por aqui')).toBeNull();
+  });
 });
 
 describe('CategoriasScreen — criação', () => {
@@ -542,9 +551,11 @@ describe('CategoriasScreen — ações da lista', () => {
 describe('CategoriasScreen — edição concorrente', () => {
   it('envia a versao lida e só nome/cor/ícone no PUT', async () => {
     let corpoEnviado: Record<string, unknown> | null = null;
+    let cabecalhosEnviados: Record<string, string> | null = null;
     comModulos(async (_url, options) => {
       if (options.method === 'PUT') {
         corpoEnviado = JSON.parse(String(options.body)) as Record<string, unknown>;
+        cabecalhosEnviados = options.headers as Record<string, string>;
         return resposta({ ...alimentacao, nome: 'Mercado', versao: 1 });
       }
       return resposta([alimentacao]);
@@ -565,6 +576,7 @@ describe('CategoriasScreen — edição concorrente', () => {
     });
     expect(corpoEnviado).not.toHaveProperty('natureza');
     expect(corpoEnviado).not.toHaveProperty('categoriaPaiId');
+    expect(cabecalhosEnviados).not.toHaveProperty('Idempotency-Key');
     await screen.findByText('Categoria atualizada.');
   });
 
@@ -668,16 +680,20 @@ describe('CategoriasScreen — arquivar e excluir', () => {
   it('arquiva, desarquiva e exclui somente após confirmação', async () => {
     let arquivada = false;
     let excluida = false;
+    const cabecalhosAcoes: (Record<string, string> | undefined)[] = [];
     comModulos(async (url, options) => {
       if (String(url).endsWith('/arquivar')) {
+        cabecalhosAcoes.push(options.headers as Record<string, string>);
         arquivada = true;
         return resposta({ ...alimentacao, arquivada: true });
       }
       if (String(url).endsWith('/desarquivar')) {
+        cabecalhosAcoes.push(options.headers as Record<string, string>);
         arquivada = false;
         return resposta({ ...alimentacao, arquivada: false });
       }
       if (options.method === 'DELETE') {
+        cabecalhosAcoes.push(options.headers as Record<string, string>);
         excluida = true;
         return { ok: true, status: 204 };
       }
@@ -696,12 +712,20 @@ describe('CategoriasScreen — arquivar e excluir', () => {
 
     fireEvent.press(screen.getByLabelText('Excluir categoria Alimentação'));
     await screen.findByText('Excluir categoria?');
+    expect(screen.getByText(
+      '“Alimentação” será excluída definitivamente. Exclua as subcategorias antes — '
+      + 'arquivá-las não libera a exclusão da principal. Para manter o histórico, arquive a categoria principal.',
+    )).toBeTruthy();
     expect(excluida).toBe(false);
     fireEvent.press(screen.getByLabelText('Excluir categoria'));
 
     await screen.findByText('Categoria excluída.');
     await screen.findByText('Nenhuma categoria por aqui');
     expect(excluida).toBe(true);
+    expect(cabecalhosAcoes).toHaveLength(3);
+    for (const cabecalhos of cabecalhosAcoes) {
+      expect(cabecalhos).not.toHaveProperty('Idempotency-Key');
+    }
   });
 });
 

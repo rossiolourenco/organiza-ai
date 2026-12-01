@@ -356,3 +356,72 @@
   401 como a de Contas.
 - **Chave de idempotência sem Web Crypto (D7):** o fallback documentado continua valendo; trocar por fonte
   criptográfica exige dependência nova — decisão do dono.
+
+## Correções da revisão/auditoria da F1-T02-mobile (rodada 1, 2026-12-01)
+
+### D28 — Texto da exclusão alinhado à regra real (arquivar não libera a raiz)
+- **Contexto:** o backend conta **qualquer** subcategoria (ativa ou arquivada) para o 409
+  `CATEGORIA_COM_SUBCATEGORIAS` na exclusão; o texto anterior ("arquive-as para manter o histórico") sugeria que
+  arquivar liberaria a exclusão da raiz, o que não é verdade.
+- **Escolha:** a confirmação passou a dizer: "Exclua as subcategorias antes — arquivá-las não libera a exclusão da
+  principal. Para manter o histórico, arquive a categoria principal.", com o texto exato fixado em
+  `tests/categorias.test.tsx`. A mensagem do servidor (`message`) continua sendo exibida no 409; a ambiguidade
+  equivalente do texto do backend ("Exclua ou arquive as subcategorias antes") fica registrada no
+  `docs/PROGRESS.md` como observação para o dono/F1-T10, **sem editar o `organiza-ai-web`**.
+- **Motivo:** a tela não pode prometer um caminho que a API recusa; a correção é só de texto/UX e mantém o
+  servidor como autoridade.
+
+### D29 — Prova de que a `Idempotency-Key` só vai no POST
+- **Contexto:** a chave é exigida na criação (RN-100) e não deve vazar para operações que não a usam; a revisão
+  pediu prova explícita.
+- **Escolha:** os testes de serviço de **categorias** e de **contas** asseguram `headers` sem `Idempotency-Key` em
+  `PUT`, `DELETE`, `arquivar` e `desarquivar` (`expect(...).not.toHaveProperty('Idempotency-Key')`); o teste de
+  tela de Categorias também captura os headers do `PUT` e das três ações da lista e confirma a ausência.
+- **Motivo:** fecha a classe "chave em método errado" sem mudar o transporte; o POST continua com a chave e o
+  teste existente.
+
+### D30 — 401 na carga (GET) coberto e SM10 ajustado
+- **Contexto:** a auditoria apontou que o 401 em SM10 era provado só em escrita/ação; a carga também chama
+  `expire` no código, mas não tinha teste.
+- **Escolha:** casos novos em `tests/categorias.test.tsx` e `tests/contas.test.tsx` — "401 na carga encerra a
+  sessão e não renderiza a lista": asserção de `sessionStorage.write(null)` e ausência da lista/estado vazio. A
+  linha SM10 do threat model passou a separar a prova da carga (sem formulário/chave) da prova de escrita/ação.
+- **Motivo:** a evidência do documento tem de corresponder ao comportamento testado; nenhum item foi promovido
+  (M1/SM10 seguem `Parcial` pelos providers/demais chamadas).
+
+### D31 — Guarda de id no ponto de interpolação (contas e categorias)
+- **Contexto:** o `id` vem da API e é interpolado nas URLs de `PUT`/`DELETE`/`arquivar`/`desarquivar`; a lista
+  valida, mas uma ação futura poderia chamar o serviço por outro caminho.
+- **Escolha:** `caminhoFinanceiro(base, id)` em `src/services/financas.ts` recusa `id` não inteiro, zero, negativo
+  ou acima do inteiro seguro **antes do `fetch`**, com os wrappers `caminhoConta`/`caminhoCategoria` usados pelas
+  oito funções de escrita. Testes de serviço de contas e categorias provam a recusa (`0`, `-1`, `1.5`, `NaN`,
+  `MAX_SAFE_INTEGER+1`) com `fetch` não chamado.
+- **Motivo:** defesa em profundidade no único ponto onde o id vira URL, sem duplicar a regra; a mensagem é
+  genérica e não chega crua à UI.
+
+### D32 — RA8 passa a incluir nomes livres de categoria
+- **Contexto:** a tela de Categorias não exibe valor, mas mostra nomes digitados pelo usuário (podem revelar dado
+  sensível, por exemplo uma condição de saúde numa subcategoria).
+- **Escolha:** registrar a ampliação no M5/RA8 do `THREAT-MODEL-MOBILE.md`, mantendo a decisão de **risco
+  aceito**, a severidade média e a revisão em F2/F1-T10; nenhuma dependência nova.
+- **Motivo:** o documento deve refletir a exposição real sem transformar a entrega numa decisão de plataforma.
+
+### D33 — Ramo inalcançável removido e contagens alinhadas
+- **Contexto:** `escolherNatureza` só é chamado quando a natureza não está travada (sem pai), então o
+  `setPaiId(null)` era inalcançável; o threat model ainda dizia 222 testes para a F1-T01 e a contagem da F1-T02
+  mudou com os testes desta rodada.
+- **Escolha:** remover o ramo do `CategoriaFormulario` (comportamento igual) e alinhar as contagens: F1-T01
+  **24 suítes/223 testes**; F1-T02 **27 suítes/280 testes** (276 na entrega + 4 desta rodada) em
+  `THREAT-MODEL-MOBILE.md`, `docs/PROGRESS.md` e `docs/auto/LOG-F1.md`.
+- **Motivo:** código e documentação sem promessa falsa; nenhum teste enfraquecido.
+
+### Pendências desta rodada
+
+- **Mensagem do backend (`CATEGORIA_COM_SUBCATEGORIAS`):** o texto "Exclua ou arquive as subcategorias antes"
+  sugere que arquivar libera a exclusão da raiz, mas a regra conta qualquer subcategoria. Observação registrada
+  para o dono/F1-T10; **não** foi editado o `organiza-ai-web`.
+- **RA8 ampliado:** nomes de categoria agora entram na exposição de screenshot/app switcher; a decisão de aceitar
+  o risco (e a alternativa `expo-screen-capture`/blur/`FLAG_SECURE`) continua com o dono, revisão em F2 e no
+  checklist F1-T10-mobile.
+- As pendências da entrega (paginação A3, mover nível, ícone fora do catálogo, 429 por instância, 401 dos
+  providers e chave sem Web Crypto) permanecem válidas.

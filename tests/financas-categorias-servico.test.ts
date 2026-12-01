@@ -203,6 +203,7 @@ describe('atualizarCategoria', () => {
     const [url, options] = fetchMock.mock.calls[0];
     expect(url).toBe('https://api.example.org/api/financas/categorias/34');
     expect(options.method).toBe('PUT');
+    expect(options.headers).not.toHaveProperty('Idempotency-Key');
     const corpo = JSON.parse(options.body) as Record<string, unknown>;
     expect(corpo).toEqual({ nome: 'Supermercado', cor: null, icone: 'utensils', versao: 3 });
     expect(corpo).not.toHaveProperty('natureza');
@@ -244,11 +245,13 @@ describe('arquivar/desarquivar/excluir categoria', () => {
       .toBe('https://api.example.org/api/financas/categorias/34/arquivar');
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST' });
     expect(fetchMock.mock.calls[0][1].body).toBeUndefined();
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty('Idempotency-Key');
 
     await desarquivarCategoria(SERVER, TOKEN, 34);
     expect(fetchMock.mock.calls[1][0])
       .toBe('https://api.example.org/api/financas/categorias/34/desarquivar');
     expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'POST' });
+    expect(fetchMock.mock.calls[1][1].headers).not.toHaveProperty('Idempotency-Key');
   });
 
   it('exclui com DELETE e aceita 204', async () => {
@@ -256,6 +259,7 @@ describe('arquivar/desarquivar/excluir categoria', () => {
     await expect(excluirCategoria(SERVER, TOKEN, 34)).resolves.toBeUndefined();
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.org/api/financas/categorias/34');
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'DELETE' });
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty('Idempotency-Key');
   });
 
   it('propaga 409 CATEGORIA_COM_SUBCATEGORIAS na exclusão', async () => {
@@ -269,5 +273,19 @@ describe('arquivar/desarquivar/excluir categoria', () => {
     const erro = await excluirCategoria(SERVER, TOKEN, 34).catch(e => e) as ApiError;
     expect(erro.status).toBe(409);
     expect(erro.code).toBe('CATEGORIA_COM_SUBCATEGORIAS');
+  });
+});
+
+describe('guarda de id das escritas de categoria', () => {
+  it('recusa id fora do contrato antes de chamar a API', () => {
+    const dados = { nome: 'Mercado', cor: null, icone: null, versao: 0 };
+    for (const id of [0, -1, 1.5, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => atualizarCategoria(SERVER, TOKEN, id, dados))
+        .toThrow('Identificador inválido.');
+      expect(() => arquivarCategoria(SERVER, TOKEN, id)).toThrow('Identificador inválido.');
+      expect(() => desarquivarCategoria(SERVER, TOKEN, id)).toThrow('Identificador inválido.');
+      expect(() => excluirCategoria(SERVER, TOKEN, id)).toThrow('Identificador inválido.');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

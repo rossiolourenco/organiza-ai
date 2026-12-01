@@ -526,7 +526,7 @@ export default function CategoriasScreen() {
     <Confirm visible={!!confirmando} title="Excluir categoria?" confirmLabel="Excluir categoria"
       busy={ocupado}
       message={confirmando
-        ? `“${String(confirmando.nome)}” será excluída definitivamente. Categorias com subcategorias não podem ser excluídas; arquive-as para manter o histórico.`
+        ? `“${String(confirmando.nome)}” será excluída definitivamente. Exclua as subcategorias antes — arquivá-las não libera a exclusão da principal. Para manter o histórico, arquive a categoria principal.`
         : ''}
       onCancel={() => setConfirmando(null)}
       onConfirm={() => {
