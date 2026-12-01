@@ -216,3 +216,25 @@ test('deep link /financas/categorias com a flag desligada volta para o Início',
   expect(navigation.getPathname()).toBe('/home');
   expect(screen.queryByText('Nenhuma categoria por aqui')).toBeNull();
 }, 15000);
+
+test('Lançamentos é uma das cinco abas e carrega a lista honesta', async () => {
+  mockFetch(true);
+  const navigation = renderRouter(routes, { initialUrl: '/financas' });
+  await screen.findByText('Resumo chega em breve');
+
+  for (const label of ['Resumo — aba', 'Lançamentos — aba', 'Lançamento rápido — aba', 'Planejar — aba', 'Perfil — aba']) {
+    expect(screen.getByLabelText(label)).toBeTruthy();
+  }
+  fireEvent.press(screen.getByLabelText('Lançamentos — aba'));
+  await screen.findByText('Nenhum lançamento por aqui');
+  expect(navigation.getPathname()).toContain('/financas/lancamentos');
+  expect(screen.queryByLabelText('Lançamentos ocultos — aba')).toBeNull();
+}, 15000);
+
+test('deep link /financas/lancamentos com a flag desligada volta para o Início', async () => {
+  mockFetch(false);
+  const navigation = renderRouter(routes, { initialUrl: '/financas/lancamentos' });
+  await screen.findByText('Seu dia, com mais intenção.');
+  expect(navigation.getPathname()).toBe('/home');
+  expect(screen.queryByText('Nenhum lançamento por aqui')).toBeNull();
+}, 15000);

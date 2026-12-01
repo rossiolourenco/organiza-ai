@@ -425,3 +425,113 @@
   checklist F1-T10-mobile.
 - As pendências da entrega (paginação A3, mover nível, ícone fora do catálogo, 429 por instância, 401 dos
   providers e chave sem Web Crypto) permanecem válidas.
+
+## F1-T03-mobile (2026-12-01) — lançamentos de receita e despesa
+
+### D34 — A aba existente + carga conjunta das três listas
+- **Contexto:** a aba `Lançamentos` já existe na barra de Finanças (ADR-0003) e era placeholder; a tela precisa
+  de lançamentos, contas e categorias para a lista e os selects. O web (D108) resolve com uma carga única.
+- **Opções:** (a) trocar/adicionar aba; (b) preencher a aba existente e carregar as três listas em paralelo;
+  (c) carregar contas/categorias sob demanda ao abrir cada select.
+- **Escolha:** (b). `app/(main)/financas/lancamentos.tsx` passa a renderizar `LancamentosScreen`; `carregar()` faz
+  `Promise.all` de `listarLancamentos` + `listarContas(true)` + `listarCategorias(true)`. Qualquer falha vira um
+  único `ErrorState` com "Tentar novamente" e **esconde lista/formulário** (não há select incompleto); a ação
+  "Novo" também fica desabilitada com erro de carga. Nenhuma sexta aba e nenhuma rota nova.
+- **Motivo:** menor mudança possível (a aba é o destino esperado do usuário), uma chamada por recurso e o mesmo
+  comportamento do web. (c) espalharia estados de carga e deixaria a lista renderizar nomes/caminhos ausentes.
+
+### D35 — Leitura estrita do contrato F1-T03 e rota de compatibilidade
+- **Contexto:** o contrato §8 desta tarefa só define `RECEITA`/`DESPESA`, com `contaId` e `categoriaId`
+  obrigatórios. A API atual já recebeu `TRANSFERENCIA` (F1-T04) e `AJUSTE` (F1-T07) pelo web, com
+  `categoriaId` nulo; as telas mobile desses tipos são tarefas donas próprias.
+- **Opções:** (a) alargar o tipo agora e renderizar o que o app ainda não entende; (b) validar estritamente e
+  falhar a lista inteira com "Tentar novamente"; (c) descartar em silêncio os itens desconhecidos.
+- **Escolha:** (b). `lerLancamentos` exige `tipo` do contrato, `contaId`/`categoriaId` inteiros seguros e
+  positivos, centavos inteiros até o teto, `moeda` ISO, `data` de calendário, `pagoEm` nulo/data (sem regra de
+  ordem com `data`), `versao` e timestamps; um item fora do contrato falha a lista. **Pendência registrada:** um
+  lançamento criado no **web** como transferência/ajuste faz a lista do app falhar fechada até
+  **F1-T04-mobile/F1-T07-mobile** (não é escondido em silêncio). A rota continua a de compatibilidade, **sem
+  query**; o limite de 1.000 e a consulta paginada/filtrada são **F1-T06** — acima do limite a API responde 422
+  `CONSULTA_MUITO_AMPLA`, exibido pela `message` com retry.
+- **Motivo:** "falhar fechado" e não inventar exibição para um contrato que a tarefa não cobre (a spec manda não
+  criar regra além dela); descartar itens esconderia lançamentos do usuário. A extensão entra com a tarefa dona,
+  que já tem os campos de transferência/ajuste no contrato.
+
+### D36 — Pago/pendente por `pagoEm` (sem booleano `pago`)
+- **Contexto:** o contrato usa `pagoEm: DATE` nulo = pendente (D75/D109 do web) e o ajuste/transferência futuros
+  seguem a mesma fonte. Não há relação obrigatória entre `data` e `pagoEm`.
+- **Opções:** (a) booleano `pago` no corpo; (b) `pagoEm` derivado de um toggle "Já foi pago"; (c) campo de data de
+  pagamento sempre visível.
+- **Escolha:** (b). Ligar o toggle define `pagoEm = dataHojeApi()` (hoje); desligar envia `null`. Ao editar um
+  lançamento já pago, a data lida é **preservada** enquanto o status não muda (editar descrição/valor não
+  reescreve o pagamento); desmarcar e marcar de novo usa hoje. A tela mostra "Pago em dd/mm/aaaa" ou "Pendente"
+  e não envia booleano `pago` nem `moeda`.
+- **Motivo:** mantém uma única fonte de verdade e o contrato incremental; o web usa a data do lançamento, mas a
+  instrução desta tarefa fixa "hoje quando pago" — a escolha preserva o histórico na edição. A ausência de ordem
+  entre `data`/`pagoEm` é do contrato (pagamento antecipado/atrasado é legítimo).
+
+### D37 — Conta/categoria: ativas + a já usada na edição, categoria pela natureza
+- **Contexto:** RF-09 permite editar um lançamento que já usa conta/categoria arquivada, mas recusa novo/troca
+  (409); RN-071 exige categoria da natureza do tipo.
+- **Escolha:** `contasParaLancamento`/`categoriasParaLancamento` (domínio puro) oferecem só as ativas, **mais** a
+  conta/categoria do lançamento em edição (marcadas "(arquivada)"). As demais arquivadas não aparecem. A categoria
+  é filtrada pela natureza do tipo; trocar o tipo limpa a seleção incompatível. O rótulo mostra o caminho
+  `Raiz › Filha` (mesmo `caminhoCategoria` da lista). Sem conta/categoria ativa, a tela avisa e mantém o envio
+  bloqueado pela validação local; o servidor continua sendo a autoridade dos 409/422.
+- **Motivo:** espelha a regra na UX sem impedir o histórico editável nem oferecer um item retirado para lançamento
+  novo; os nomes de conta/categoria vêm da lista completa em memória.
+
+### D38 — Idempotência, conflito e erros no padrão das telas anteriores
+- **Escolha:** `Idempotency-Key` por envio com impressão do `JSON.stringify` do payload, reusada só na
+  retentativa idêntica e renovada após sucesso, alteração dos dados ou 422 `CHAVE_IDEMPOTENCIA_REUTILIZADA`
+  (5xx/rede/429 preservam); trava síncrona `enviando` contra duplo toque. `PUT` completo com a `versao` lida. Na
+  **edição**, 409 (`CONFLITO_CONCORRENCIA`/`CONTA_ARQUIVADA`/`CATEGORIA_ARQUIVADA`) e 404 fecham o formulário,
+  recarregam e mostram a `message`; no **POST** formulário e chave são preservados. `401` fecha, descarta a chave
+  e delega ao `expire` na carga, na escrita e na exclusão. `429` exibe a mensagem e bloqueia pelo `Retry-After`
+  real; `413` `CORPO_MUITO_GRANDE` e `422` `NATUREZA_INCOMPATIVEL` (campo `categoriaId`)/
+  `MOEDA_INCOMPATIVEL` usam a mensagem do servidor, sem mapa novo em `problema-api.ts`. A exclusão pede
+  confirmação, tem trava própria e trata 409/404 como as demais ações. Nada vai para
+  `AsyncStorage`/`SecureStore`; nenhum valor é somado/convertido.
+- **Motivo:** uma única convenção de escrita financeira no módulo (D3/D21/D26); o servidor é a fonte das
+  mensagens e o app não inventa estado após conflito nem mantém dado após sessão encerrada.
+
+### D39 — Domínio compartilhado e aviso de RN-014
+- **Contexto:** descrição/observação têm a mesma defesa de texto das contas/categorias, mas a observação aceita
+  `\n`/`\t`/`\r` e tem limite próprio (2000); o aviso de RN-014 depende da conta selecionada.
+- **Escolha:** `contas.ts` exporta `invisiveisPresentes(texto)` (uma única implementação do regex de invisíveis,
+  reusada por `nomeTextoValido`); `lancamentos.ts` tem `descricaoLancamentoValida` (reusa `nomeTextoValido(…,200)`),
+  `observacaoLancamentoValida`, `valorLancamentoValido` (teto de R$ 100 bi), `pagoEmValido`, `avisoSaldoInicial`
+  e `caminhoCategoria`. O aviso usa o **texto do web**: "Esta data é anterior ao saldo inicial da conta
+  (dd/mm/aaaa). O lançamento é aceito, mas não entra no saldo.", comparando `AAAA-MM-DD` sem `Date`/fuso, e não
+  bloqueia o envio.
+- **Motivo:** mantém uma fonte única para a regra de segurança de texto e evita duplicar a regra do aviso; a
+  comparação lexicográfica é correta para datas civis válidas (ano 0001–9999).
+
+### D40 — Validação da resposta, contagens e pendências
+- **Escolha:** `lancamentoValido` valida só o que a tela lê (id, tipo, descrição, centavos, moeda, datas, ids,
+  observação, versão, timestamps) e **falha a lista inteira** com a mensagem genérica + "Tentar novamente";
+  `pagoEm` não é comparado com `data` (o contrato não define ordem). A lista formata o valor no rigor de
+  `formatarCentavos` e prefixa `+`/`-` pelo tipo (sinal de exibição, sem aritmética); moeda inválida vira `—`.
+  Gate da entrega: `npm run verify` full (typecheck, lint, Jest e export) — **30 suítes / 339 testes** (280
+  anteriores + 59 novos: 11 de domínio, 14 de serviço, 32 da tela e 2 de rota/flag). Nenhum teste existente foi
+  alterado ou enfraquecido.
+- **Motivo:** repetir o rigor de D12/D23/D33; uma resposta truncada vira erro visível com retry em vez de um
+  lançamento escondido ou de um valor monetário inventado.
+
+### Pendências registradas na F1-T03-mobile
+
+- **Transferência/ajuste na lista (D35):** a API já devolve `TRANSFERENCIA`/`AJUSTE` criados no web, com
+  `categoriaId` nulo; até **F1-T04-mobile/F1-T07-mobile**, a lista do app falha fechada com "Tentar novamente"
+  ao encontrar um. Não há exibição inventada nem descarte silencioso.
+- **Limite de 1.000 (F1-T06):** a rota de compatibilidade devolve no máximo 1.000; acima responde 422
+  `CONSULTA_MUITO_AMPLA`, exibido pela `message`. Filtros/busca/paginação/saldos ficam com F1-T06/F1-T05.
+- **Validação em aparelho físico (dono):** conferir teclado sobre o formulário, leitor de tela nos grupos de
+  tipo/conta/categoria e no switch "Já foi pago", o aviso de RN-014, a lista com nomes longos e a confirmação de
+  exclusão. Os testes cobrem comportamento, não o visual.
+- **RA8 (screenshot/app switcher):** a tela passa a exibir **valor e descrição** de lançamentos na lista (e a
+  **observação** no formulário de edição), além dos nomes de conta/categoria, na captura; o risco segue **aceito**
+  (média severidade, sem dependência nova) — ver `THREAT-MODEL-MOBILE.md`.
+- **429 por instância (DD-02), 401 dos providers, cache HTTP, backup do token e chaves sem Web Crypto:** seguem
+  com **F1-T10-mobile/3.4/LGPD**, como nas telas anteriores.
+- **Mobile × web:** o web já exibe transferência/ajuste e saldos; o app só terá paridade nas tarefas donas
+  (F1-T04/T05/T06/T07). Nada disso foi antecipado aqui.

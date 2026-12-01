@@ -7,33 +7,36 @@ _Última atualização: 2026-12-01_
 
 ## Estado atual
 - Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile, F0-T08-mobile,
-  F0-T09-mobile, F1-T01-mobile e F1-T02-mobile concluídas** (seletor/casca com flag e preferência local;
-  dinheiro em centavos, data sem fuso, Problem Details e os campos `CampoDinheiro`/`CampoData`; **Contas
-  financeiras**; **Categorias financeiras** em dois níveis com conjunto padrão). Falta fechar a F0 no web
-  (linkar a assinatura no §8) e abrir o PR.
+  F0-T09-mobile, F1-T01-mobile, F1-T02-mobile e F1-T03-mobile concluídas** (seletor/casca com flag e preferência
+  local; dinheiro em centavos, data sem fuso, Problem Details e os campos `CampoDinheiro`/`CampoData`; **Contas
+  financeiras**; **Categorias financeiras** em dois níveis com conjunto padrão; **Lançamentos** de receita/despesa
+  com pago/pendente por `pagoEm`). Falta fechar a F0 no web (linkar a assinatura no §8) e abrir o PR.
 - Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
   módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho; Finanças >
-  Planejar abre as telas de Contas e Categorias (rotas ocultas, sem aba nova).
+  Planejar abre as telas de Contas e Categorias (rotas ocultas, sem aba nova) e a aba **Lançamentos** lista, cria,
+  edita e exclui receitas/despesas com `Idempotency-Key`, `versao`, aviso de RN-014 e pago/pendente.
 - Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; demais telas
-  financeiras (lançamentos, resumo real).
+  financeiras (resumo real, saldos, filtros/paginação).
 
 ## Em andamento
 - [ ] Fechar a F0 no `organiza-ai-web`: linkar `docs/financas/THREAT-MODEL-MOBILE.md` na seção 8 do
   `docs/financas/THREAT-MODEL.md` e marcar a F0-T09 no roadmap (o orquestrador atualiza sem commit; o dono commita
   o web; o executor não edita o web).
-- [ ] F1-T03-mobile (lançamentos) — conferir a spec/parte `-api` antes de começar; a tela de categorias já
-  exibirá o 409 `CATEGORIA_COM_LANCAMENTOS` pela `message` do servidor, sem regra local.
+- [ ] F1-T04/F1-T05/F1-T06/F1-T07 mobile: transferências, saldos, lista filtrada/paginada e ajuste; até lá, a lista de
+  Lançamentos falha fechada se encontrar `TRANSFERENCIA`/`AJUSTE` criados no web (D35) e respeita o limite de 1.000
+  da rota de compatibilidade.
 
 ## Próximas tarefas
 1. Fechar a F0 no web (assinatura mobile linkada no §8) e abrir o PR da `fase/F0`.
 2. Acompanhar a primeira execução do `CI Mobile` (secret `DEV_STANDARDS_TOKEN` já criado).
 3. Publicar o 3.3.1 nas lojas (pré-requisito).
 4. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência do dono**, fora do escopo das sub-tarefas da F0.
-5. F1-T03-mobile (lançamentos) consumindo os contratos do web.
+5. Próxima parte mobile da F1 (transferências/ajustes/saldos/filtros) consumindo os contratos do web.
 
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T03-mobile: aba Lançamentos preenchida com carga conjunta de lançamentos/contas/categorias; lista na ordem do servidor com sinal pelo tipo, data pt-BR, pago/pendente por `pagoEm`; criação com `Idempotency-Key` e `pagoEm` = hoje quando pago; `PUT` com `versao`; categoria filtrada pela natureza; conta/categoria arquivada só na edição da que já usa; aviso de RN-014 sem bloquear; 409/404 encerram a edição, 413/422/429 pela `message`, 401 delega ao `expire`; leitura estrita do contrato F1-T03 (transferência/ajuste ficam para F1-T04/T07-mobile) | `docs/auto/DECISOES-F1.md` (D34–D40), spec `F1-T03` §8/§13 |
 | 2026-12-01 | F1-T02-mobile (rodada 1): confirmação de exclusão corrigida (arquivar subcategoria **não** libera excluir a raiz); prova de ausência da `Idempotency-Key` fora do POST (contas e categorias); 401 na carga (GET) testado e SM10 ajustado; guarda de id no ponto de interpolação (`caminhoConta`/`caminhoCategoria`); RA8 ampliado a nomes livres de categoria; ramo inalcançável removido; contagens alinhadas (F1-T01 223; F1-T02 280) | `docs/auto/DECISOES-F1.md` (D28–D33), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T02-mobile: Categorias em rota oculta (`href: null`) e hub do Planejar; lista única com `incluirArquivadas=true` e toggle ligado por padrão; árvore despesa → receita montada no cliente com contagem de arquivadas; `PUT` sem `natureza`/`categoriaPaiId`; `Idempotency-Key` só no POST com reuso por impressão; 409 `CATEGORIA_DUPLICADA` com sufixo de nome reservado por arquivada; validação de item no rigor das contas (inclusive auto-referência); slug de ícone mapeado para o Feather; 409/404 encerram a edição, 401 descarta a chave e 429 bloqueia pelo `Retry-After` | `docs/auto/DECISOES-F1.md` (D18–D27), spec `F1-T02` §8 |
 | 2026-12-01 | F1-T01-mobile: Contas em rota oculta (`href: null`) + hub no Planejar; lista única com `incluirArquivadas=true`; `Idempotency-Key` por envio (reuso por impressão do payload); sinal do saldo explícito; `PUT` sem `moeda` com `versao`; 409/404 encerram a edição e recarregam; 429 bloqueia pelo `Retry-After`; fallback da chave sem Web Crypto; 401 delega ao `expire` | `docs/auto/DECISOES-F1.md` (D1–D9), spec `F1-T01` §8 |
@@ -114,6 +117,25 @@ _Última atualização: 2026-12-01_
   mostra só a cor até o mapa ganhar o slug. Mover categoria de nível segue fora de escopo.
 - F1-T02-mobile: o 409 `CATEGORIA_COM_LANCAMENTOS` (F1-T03) será exibido pela `message` do Problem Details, sem
   regra local antecipada; o 429 continua por instância (DD-02), como em Contas.
+- F1-T03-mobile (2026-12-01): a aba Lançamentos lista/cria/edita/exclui com `Idempotency-Key` no POST, `versao` no
+  PUT, pago/pendente por `pagoEm`, aviso de RN-014 e conta/categoria arquivada só no histórico já usado. `npm run
+  verify` full **verde** (30 suítes / 339 testes, typecheck, lint e export Web/iOS/Android); commit local na
+  `fase/F1`, sem push. Nenhum teste existente foi alterado/desativado.
+- F1-T03-mobile (D35): a API já devolve `TRANSFERENCIA`/`AJUSTE` criados no web (com `categoriaId` nulo), mas esta
+  tela cobre o contrato F1-T03 (receita/despesa). Até **F1-T04-mobile/F1-T07-mobile**, a lista falha fechada com
+  "Tentar novamente" ao encontrar um desses tipos — não há exibição inventada nem descarte silencioso.
+- F1-T03-mobile (F1-T06): a rota de compatibilidade `GET /api/financas/lancamentos` limita a 1.000 itens; acima
+  responde 422 `CONSULTA_MUITO_AMPLA`, exibido pela `message` com retry. Filtros/busca/paginação e saldos não existem
+  no app (F1-T06/F1-T05).
+- F1-T03-mobile (RA8): a captura de tela/app switcher passa a expor **valor e descrição** de lançamentos na lista
+  (e a **observação** no formulário de edição), além do saldo de Contas e dos nomes de Categoria; risco segue
+  **aceito** (média severidade), decisão do dono sobre `expo-screen-capture`/blur/`FLAG_SECURE`, revisão em
+  F2/F1-T10.
+- F1-T03-mobile: validação em aparelho físico pendente (teclado sobre o formulário de lançamento, leitor de tela nos
+  grupos de tipo/conta/categoria e no switch "Já foi pago", aviso de RN-014, nomes longos na lista e confirmação de
+  exclusão). Os testes cobrem comportamento, não o visual.
+- F1-T03-mobile: 429 por instância (DD-02), 401 dos providers, cache HTTP, backup do token e chave sem Web Crypto
+  seguem com F1-T10-mobile/3.4/LGPD, como nas telas anteriores.
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
@@ -180,6 +202,15 @@ _Última atualização: 2026-12-01_
   na guarda `caminhoConta`/`caminhoCategoria` e de ausência da `Idempotency-Key` em `PUT`/`DELETE`/`arquivar`/
   `desarquivar`; confirmação de exclusão alinhada ao 409 real. Decisões D28–D33; gate final 27/280.
 - No teste de navegação, o `fetch` mockado devolve `[]` para as rotas financeiras; o estado vazio de Categorias é
-  usado para provar a rota oculta e o guard da flag.
+  usado para provar a rota oculta e o guard da flag. O estado vazio de Lançamentos prova a aba existente e o guard
+  do deep link `/financas/lancamentos`.
+- F1-T03-mobile: entregue em `src/types/financas.ts` (tipos de lançamento), `src/domain/financas/lancamentos.ts`
+  (texto/valor/`pagoEm`, aviso de RN-014, caminho da categoria e opções de conta/categoria),
+  `src/features/financas/{LancamentosScreen,LancamentoFormulario}.tsx`, `app/(main)/financas/lancamentos.tsx`, serviço
+  em `src/services/financas.ts` (`lerLancamentos`, CRUD e guarda de id) e `invisiveisPresentes` em `contas.ts`
+  (mesmo regex de invisíveis para a observação). Testes novos em
+  `tests/{lancamentos,lancamentos-dominio,financas-lancamentos-servico}.test.*` + cenários de aba/flag em
+  `tests/financas.test.tsx`; nenhum teste existente enfraquecido. Gate `npm run verify` full (typecheck, lint, Jest e
+  export) verde em 2026-12-01: **30 suítes / 339 testes**.
 - A chave de idempotência e o `Retry-After` continuam sendo os mesmos utilitários da F1-T01; não há dependência
   nova nesta entrega.

@@ -1,0 +1,308 @@
+import React, { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { Button, ErrorState, Input, Label, PremiumCard, Row, ToggleRow } from '../../components/ui';
+import { dataApiValida, dataHojeApi, formatarDataApi } from '../../domain/financas/data';
+import { normalizarMoeda } from '../../domain/financas/dinheiro';
+import {
+  avisoSaldoInicial, caminhoCategoria, categoriasParaLancamento, contasParaLancamento,
+  DESCRICAO_MAXIMA, descricaoLancamentoValida, OBSERVACAO_MAXIMA, observacaoLancamentoValida,
+  pagoEmValido, valorLancamentoValido,
+} from '../../domain/financas/lancamentos';
+import {
+  CategoriaFinanceira, ContaFinanceira, LancamentoFinanceiro, LancamentoFinanceiroCriacao,
+  ROTULOS_TIPO_LANCAMENTO, TIPOS_LANCAMENTO, TipoLancamento,
+} from '../../types/financas';
+import { tokens, useTheme } from '../../theme/ThemeProvider';
+import { CampoData } from './CampoData';
+import { CampoDinheiro } from './CampoDinheiro';
+
+interface LancamentoFormularioProps {
+  /** Lançamento em edição; `null` cria um novo. */
+  lancamento: LancamentoFinanceiro | null;
+  /** Lista completa (com arquivadas): o filtro de seleção é feito aqui, pela natureza e pelo histórico. */
+  contas: ContaFinanceira[];
+  categorias: CategoriaFinanceira[];
+  salvando: boolean;
+  bloqueado: boolean;
+  /** Segundos do `Retry-After` de um 429; bloqueia novo envio enquanto durar. */
+  esperaSegundos: number | null;
+  /** Mensagem do Problem Details da última escrita. */
+  erroGeral: string | null;
+  /** `errors[]` por campo do 400/409/422 do servidor. */
+  errosCampo: Record<string, string>;
+  onSalvar: (dados: LancamentoFinanceiroCriacao) => void;
+  onCancelar: () => void;
+  /** Chamado quando o usuário edita algo: limpa a mensagem/erros do servidor. */
+  onEditar: () => void;
+}
+
+/** Botão de opção (tipo/conta/categoria) com alvo de toque de 44 px e estado de seleção acessível. */
+function Opcao({ rotulo, acessibilidade, selecionado, onPress }: {
+  rotulo: string; acessibilidade: string; selecionado: boolean; onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  return <Pressable accessibilityRole="radio" accessibilityLabel={acessibilidade}
+    accessibilityState={{ selected: selecionado }} onPress={onPress}
+    style={({ pressed }) => [{ minHeight: 44, paddingHorizontal: 14, paddingVertical: 8,
+      borderRadius: tokens.radius.sm, borderWidth: 1, alignItems: 'center', justifyContent: 'center',
+      borderColor: selecionado ? colors.primary : colors.border,
+      backgroundColor: selecionado ? colors.primarySoft : colors.surface,
+      opacity: pressed ? 0.8 : 1 }]}>
+    <Text style={{ color: selecionado ? colors.primary : colors.text, fontSize: tokens.font.caption,
+      fontWeight: selecionado ? tokens.weight.bold : tokens.weight.medium }}>{rotulo}</Text>
+  </Pressable>;
+}
+
+/** Erro de campo anunciado (o `Input` compartilhado não tem `role="alert"` no texto). */
+function ErroDoCampo({ texto }: { texto: string | null }) {
+  const { colors } = useTheme();
+  if (!texto) return null;
+  return <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
+    style={{ color: colors.danger, fontSize: tokens.font.caption }}>{texto}</Text>;
+}
+
+/**
+ * Formulário de criação/edição de lançamento (F1-T03, contrato §8.2).
+ *
+ * Coleta tipo, descrição, valor (`CampoDinheiro`, centavos positivos), data (`CampoData`, sem fuso),
+ * conta, categoria **filtrada pela natureza do tipo** e observação. "Já foi pago" é traduzido em
+ * `pagoEm`: ligado usa a data de hoje (na edição, preserva a data lida enquanto o status não muda) e
+ * desligado envia `null` (pendente) — o corpo não tem booleano `pago`. Conta/categoria arquivada só
+ * aparece quando é a que o lançamento em edição já usa (RF-09); trocar para uma arquivada continua
+ * sendo 409 do servidor. O aviso de RN-014 é informativo e não bloqueia o envio. Nenhum valor é
+ * somado, convertido ou arredondado aqui.
+ */
+export function LancamentoFormulario({
+  lancamento, contas, categorias, salvando, bloqueado, esperaSegundos, erroGeral, errosCampo,
+  onSalvar, onCancelar, onEditar,
+}: LancamentoFormularioProps) {
+  const { colors } = useTheme();
+
+  const contasIniciais = contasParaLancamento(contas, lancamento?.contaId ?? null);
+  const [tipo, setTipo] = useState<TipoLancamento>(lancamento?.tipo ?? 'DESPESA');
+  const [descricao, setDescricao] = useState(lancamento?.descricao ?? '');
+  const [valor, setValor] = useState<number | null>(lancamento?.valorCentavos ?? null);
+  const [data, setData] = useState<string | null>(lancamento?.data ?? dataHojeApi());
+  const [contaId, setContaId] = useState<number | null>(
+    lancamento?.contaId ?? contasIniciais[0]?.id ?? null);
+  const [categoriaId, setCategoriaId] = useState<number | null>(lancamento?.categoriaId ?? null);
+  const [observacao, setObservacao] = useState(lancamento?.observacao ?? '');
+  const [pagoEm, setPagoEm] = useState<string | null>(lancamento?.pagoEm ?? null);
+  const [tocados, setTocados] = useState<Record<string, boolean>>({});
+  const [mensagem, setMensagem] = useState<string | null>(null);
+
+  const contasDisponiveis = contasParaLancamento(contas, lancamento?.contaId ?? null);
+  const categoriasDisponiveis = categoriasParaLancamento(
+    categorias, tipo, lancamento?.categoriaId ?? null);
+  const contaSelecionada = contas.find(conta => conta.id === contaId) ?? null;
+  const moedaEfetiva = normalizarMoeda(contaSelecionada?.moeda ?? contas[0]?.moeda ?? 'BRL');
+  const pago = pagoEm !== null;
+  const aviso = contaSelecionada
+    ? avisoSaldoInicial(contaSelecionada.dataSaldoInicial, data) : null;
+  const rotuloNatureza = tipo === 'DESPESA' ? 'despesa' : 'receita';
+
+  function validarCampos(): Record<string, string> {
+    const erros: Record<string, string> = {};
+    if (!descricao.trim()) erros.descricao = 'Informe a descrição do lançamento.';
+    else if (descricao.trim().length > DESCRICAO_MAXIMA) {
+      erros.descricao = `A descrição deve ter até ${DESCRICAO_MAXIMA} caracteres.`;
+    } else if (!descricaoLancamentoValida(descricao)) {
+      erros.descricao = "Use ao menos uma letra ou número e não use caracteres invisíveis, "
+        + "de controle, '<' ou '>'.";
+    }
+    if (valor === null) erros.valorCentavos = 'Informe o valor.';
+    else if (!Number.isInteger(valor)) {
+      erros.valorCentavos = 'Informe o valor em centavos inteiros.';
+    } else if (!Number.isSafeInteger(valor)) {
+      erros.valorCentavos =
+        'Valor acima do limite suportado pelo app. Informe um valor menor para continuar.';
+    } else if (valor <= 0) {
+      erros.valorCentavos = 'O valor deve ser maior que zero.';
+    } else if (!valorLancamentoValido(valor)) {
+      erros.valorCentavos = 'O valor deve ser de no máximo R$ 100.000.000.000,00.';
+    }
+    if (data === null) erros.data = 'Informe a data do lançamento.';
+    else if (!dataApiValida(data)) erros.data = 'Data inválida.';
+    if (contaId === null) erros.contaId = 'Escolha a conta do lançamento.';
+    else if (!contasDisponiveis.some(conta => conta.id === contaId)) {
+      erros.contaId = 'Escolha uma conta disponível.';
+    }
+    if (categoriaId === null) erros.categoriaId = 'Escolha a categoria do lançamento.';
+    else if (!categoriasDisponiveis.some(categoria => categoria.id === categoriaId)) {
+      erros.categoriaId = `Escolha uma categoria de ${rotuloNatureza}.`;
+    }
+    if (!pagoEmValido(pagoEm)) erros.pagoEm = 'Data de pagamento inválida.';
+    if (!observacaoLancamentoValida(observacao)) {
+      erros.observacao = `A observação deve ter até ${OBSERVACAO_MAXIMA} caracteres e não pode `
+        + "ter caracteres invisíveis, de controle, '<' ou '>'.";
+    }
+    return erros;
+  }
+
+  const locais = validarCampos();
+
+  function erroDoCampo(campo: string): string | null {
+    if (Object.prototype.hasOwnProperty.call(errosCampo, campo)) return errosCampo[campo];
+    return tocados[campo] ? locais[campo] ?? null : null;
+  }
+
+  function tocar(campo: string) {
+    setTocados(atual => (atual[campo] ? atual : { ...atual, [campo]: true }));
+  }
+
+  function limparErrosDoServidor() {
+    setMensagem(null);
+    onEditar();
+  }
+
+  function escolherTipo(novo: TipoLancamento) {
+    setTipo(novo);
+    // RN-070/RN-071: a categoria de outra natureza é limpa; a arquivada do próprio lançamento em
+    // edição continua válida enquanto for da natureza escolhida (RF-09).
+    const disponiveis = categoriasParaLancamento(categorias, novo, lancamento?.categoriaId ?? null);
+    if (categoriaId !== null && !disponiveis.some(categoria => categoria.id === categoriaId)) {
+      setCategoriaId(null);
+    }
+    limparErrosDoServidor();
+  }
+
+  function alternarPago(novo: boolean) {
+    // Ligado: hoje; na edição de um lançamento já pago, a data lida é preservada até desmarcar.
+    setPagoEm(novo ? (pagoEm ?? dataHojeApi()) : null);
+    limparErrosDoServidor();
+  }
+
+  function enviar() {
+    if (salvando || bloqueado || esperaSegundos !== null) return;
+    setTocados({
+      descricao: true, valorCentavos: true, data: true, contaId: true,
+      categoriaId: true, pagoEm: true, observacao: true,
+    });
+    setMensagem(null);
+    if (Object.keys(locais).length > 0) {
+      setMensagem('Confira os campos destacados.');
+      return;
+    }
+    if (valor === null || data === null || contaId === null || categoriaId === null) return;
+    onSalvar({
+      tipo,
+      descricao: descricao.trim(),
+      valorCentavos: valor,
+      data,
+      pagoEm,
+      contaId,
+      categoriaId,
+      observacao: observacao.trim() ? observacao.trim() : null,
+    });
+  }
+
+  return <PremiumCard style={{ gap: tokens.space.md }}>
+    <Label size="subtitle" weight="bold">
+      {lancamento ? 'Editar lançamento' : 'Novo lançamento'}
+    </Label>
+    <Label muted size="caption">
+      {lancamento
+        ? 'A edição substitui os dados atuais do lançamento.'
+        : 'Registre uma despesa ou receita; o sinal vem do tipo e o saldo é calculado pelo servidor.'}
+    </Label>
+    <ErrorState message={erroGeral} />
+    {esperaSegundos !== null ? <Label muted size="caption">
+      Aguarde {esperaSegundos} segundos antes de tentar novamente.
+    </Label> : null}
+
+    <View accessibilityRole="radiogroup" accessibilityLabel="Tipo do lançamento" style={{ gap: 6 }}>
+      <Label size="caption" weight="semibold" muted>Tipo</Label>
+      <Row>
+        {TIPOS_LANCAMENTO.map(valorTipo => <Opcao key={valorTipo}
+          rotulo={ROTULOS_TIPO_LANCAMENTO[valorTipo]}
+          acessibilidade={`Tipo ${ROTULOS_TIPO_LANCAMENTO[valorTipo]}`} selecionado={tipo === valorTipo}
+          onPress={() => escolherTipo(valorTipo)} />)}
+      </Row>
+      <ErroDoCampo texto={erroDoCampo('tipo')} />
+    </View>
+
+    <View style={{ gap: 6 }}>
+      <Input label="Descrição" value={descricao}
+        onChangeText={texto => { setDescricao(texto); limparErrosDoServidor(); }}
+        onBlur={() => tocar('descricao')} maxLength={DESCRICAO_MAXIMA} autoCapitalize="sentences"
+        invalid={!!erroDoCampo('descricao')} placeholder="Almoço, salário…" />
+      <ErroDoCampo texto={erroDoCampo('descricao')} />
+    </View>
+
+    <View style={{ gap: 6 }}>
+      <Label size="caption" weight="semibold" muted>Valor</Label>
+      <CampoDinheiro value={valor}
+        onChange={novo => { setValor(novo); limparErrosDoServidor(); }}
+        label="Valor do lançamento" moeda={moedaEfetiva}
+        erro={erroDoCampo('valorCentavos')} invalido={!!erroDoCampo('valorCentavos')}
+        onBlur={() => tocar('valorCentavos')}
+        accessibilityHint="Digite o valor em reais; o sinal vem do tipo escolhido." />
+    </View>
+
+    <View style={{ gap: 6 }}>
+      <Label size="caption" weight="semibold" muted>Data</Label>
+      <CampoData value={data}
+        onChange={novo => { setData(novo); limparErrosDoServidor(); }}
+        label="Data do lançamento"
+        erro={erroDoCampo('data')} invalido={!!erroDoCampo('data')}
+        onBlur={() => tocar('data')} />
+      {aviso ? <Text accessibilityLiveRegion="polite"
+        style={{ color: colors.warning, fontSize: tokens.font.caption }}>{aviso}</Text> : null}
+    </View>
+
+    <View accessibilityRole="radiogroup" accessibilityLabel="Conta do lançamento" style={{ gap: 6 }}>
+      <Label size="caption" weight="semibold" muted>Conta</Label>
+      <Row>
+        {contasDisponiveis.map(conta => <Opcao key={conta.id}
+          rotulo={`${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
+          acessibilidade={`Conta ${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
+          selecionado={contaId === conta.id}
+          onPress={() => { setContaId(conta.id); limparErrosDoServidor(); }} />)}
+      </Row>
+      {contasDisponiveis.length === 0 ? <Label muted size="micro">
+        Nenhuma conta ativa. Crie ou desarquive uma conta em Planejar › Contas.
+      </Label> : null}
+      <ErroDoCampo texto={erroDoCampo('contaId')} />
+    </View>
+
+    <View accessibilityRole="radiogroup" accessibilityLabel="Categoria do lançamento" style={{ gap: 6 }}>
+      <Label size="caption" weight="semibold" muted>Categoria</Label>
+      <Row>
+        {categoriasDisponiveis.map(categoria => {
+          const caminho = caminhoCategoria(categorias, categoria.id) ?? categoria.nome;
+          return <Opcao key={categoria.id}
+            rotulo={`${caminho}${categoria.arquivada ? ' (arquivada)' : ''}`}
+            acessibilidade={`Categoria ${caminho}${categoria.arquivada ? ' (arquivada)' : ''}`}
+            selecionado={categoriaId === categoria.id}
+            onPress={() => { setCategoriaId(categoria.id); limparErrosDoServidor(); }} />;
+        })}
+      </Row>
+      {categoriasDisponiveis.length === 0 ? <Label muted size="micro">
+        Nenhuma categoria de {rotuloNatureza} ativa. Crie uma em Planejar › Categorias.
+      </Label> : null}
+      <ErroDoCampo texto={erroDoCampo('categoriaId')} />
+    </View>
+
+    <View style={{ gap: 6 }}>
+      <Input label="Observação (opcional)" value={observacao}
+        onChangeText={texto => { setObservacao(texto); limparErrosDoServidor(); }}
+        onBlur={() => tocar('observacao')} maxLength={OBSERVACAO_MAXIMA} multiline
+        invalid={!!erroDoCampo('observacao')} placeholder="Um detalhe para lembrar depois" />
+      <ErroDoCampo texto={erroDoCampo('observacao')} />
+    </View>
+
+    <ToggleRow label="Já foi pago"
+      description={pago
+        ? 'O lançamento fica pago na data de pagamento abaixo.'
+        : 'Sem data de pagamento, o lançamento fica pendente.'}
+      value={pago} onChange={alternarPago} />
+    {pagoEm ? <Label muted size="caption">Pago em {formatarDataApi(pagoEm) ?? pagoEm}</Label> : null}
+    <ErroDoCampo texto={erroDoCampo('pagoEm')} />
+
+    {mensagem ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
+      style={{ color: colors.danger, fontSize: tokens.font.caption }}>{mensagem}</Text> : null}
+    <Button title={lancamento ? 'Salvar alterações' : 'Criar lançamento'} icon="check"
+      loading={salvando} disabled={bloqueado || esperaSegundos !== null} onPress={enviar} />
+    <Button title="Cancelar" variant="secondary" disabled={salvando} onPress={onCancelar} />
+  </PremiumCard>;
+}

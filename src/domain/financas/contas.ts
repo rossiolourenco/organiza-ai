@@ -35,6 +35,11 @@ function regraDeNome(): RegExp | null {
   return regraDeNomeUnicode;
 }
 
+/** `true` quando o texto tem caractere invisível/bidi da lista recusada pela borda (D19/D24). */
+export function invisiveisPresentes(texto: string): boolean {
+  return INVISIVEIS.test(texto);
+}
+
 /** `true` somente para um dos cinco tipos do contrato. */
 export function tipoContaValido(valor: unknown): valor is TipoConta {
   return typeof valor === 'string' && (TIPOS_CONTA as readonly string[]).includes(valor);
@@ -49,7 +54,7 @@ export function nomeTextoValido(nome: string | null | undefined, max: number): b
   if (typeof nome !== 'string') return false;
   const limpo = nome.trim();
   if (!limpo || limpo.length > max) return false;
-  if (CONTROLES_E_HTML.test(limpo) || INVISIVEIS.test(limpo)) return false;
+  if (CONTROLES_E_HTML.test(limpo) || invisiveisPresentes(limpo)) return false;
   const regra = regraDeNome();
   // Sem classes Unicode no runtime, exige conteúdo latino (o servidor valida scripts completos).
   return regra ? regra.test(limpo) : CONTEUDO_LATINO.test(limpo);

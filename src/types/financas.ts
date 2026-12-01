@@ -118,3 +118,61 @@ export interface CategoriaFinanceiraAtualizacao {
   icone: string | null;
   versao: number;
 }
+
+/* ------------------------------- lançamentos ------------------------------ */
+
+/** Tipos aceitos nesta tarefa (`TipoLancamento` no backend, `CHECK` da V011). */
+export type TipoLancamento = 'RECEITA' | 'DESPESA';
+
+/** Ordem de exibição no formulário: despesa primeiro (uso mais frequente no dia a dia). */
+export const TIPOS_LANCAMENTO: readonly TipoLancamento[] = ['DESPESA', 'RECEITA'];
+
+export const ROTULOS_TIPO_LANCAMENTO: Record<TipoLancamento, string> = {
+  DESPESA: 'Despesa',
+  RECEITA: 'Receita',
+};
+
+/**
+ * Resposta de `GET/POST/PUT /api/financas/lancamentos` (spec F1-T03 §8.2).
+ *
+ * O valor é sempre **positivo** em centavos com a moeda da conta: o sinal vem do `tipo` (RN-012) e é
+ * aplicado só na exibição. `pagoEm` nulo = pendente; não existe booleano `pago` (D75/D109 do web).
+ * `contaId`/`categoriaId` são obrigatórios nesta tarefa (transferência/ajuste ficam para F1-T04/T07).
+ */
+export interface LancamentoFinanceiro {
+  id: number;
+  tipo: TipoLancamento;
+  descricao: string;
+  valorCentavos: number;
+  moeda: string;
+  data: string;
+  pagoEm: string | null;
+  contaId: number;
+  categoriaId: number;
+  observacao: string | null;
+  versao: number;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+/**
+ * Corpo do `POST /api/financas/lancamentos`.
+ *
+ * `moeda` é omitida: a API usa a da conta (RN-005/RC-06) e devolve 422 se enviada divergente. Não há
+ * relação obrigatória entre `data` e `pagoEm` (pagamento antecipado/atrasado é legítimo).
+ */
+export interface LancamentoFinanceiroCriacao {
+  tipo: TipoLancamento;
+  descricao: string;
+  valorCentavos: number;
+  data: string;
+  pagoEm: string | null;
+  contaId: number;
+  categoriaId: number;
+  observacao: string | null;
+}
+
+/** Corpo do `PUT /api/financas/lancamentos/{id}`: substituição completa + a versão lida (RN-103). */
+export interface LancamentoFinanceiroAtualizacao extends LancamentoFinanceiroCriacao {
+  versao: number;
+}

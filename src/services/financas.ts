@@ -4,6 +4,9 @@ import { tipoContaValido } from '../domain/financas/contas';
 import {
   categoriaPaiIdValido, corCategoriaValida, iconeCategoriaValido, naturezaCategoriaValida,
 } from '../domain/financas/categorias';
+import {
+  pagoEmValido, tipoLancamentoValido, valorLancamentoValido,
+} from '../domain/financas/lancamentos';
 import { moedaValida } from '../domain/financas/dinheiro';
 import {
   CategoriaFinanceira,
@@ -12,6 +15,9 @@ import {
   ContaFinanceira,
   ContaFinanceiraAtualizacao,
   ContaFinanceiraCriacao,
+  LancamentoFinanceiro,
+  LancamentoFinanceiroAtualizacao,
+  LancamentoFinanceiroCriacao,
 } from '../types/financas';
 
 export interface ModulosResposta {
@@ -299,4 +305,101 @@ export function desarquivarCategoria(
 /** `DELETE /api/financas/categorias/{id}` — 204; inexistente/outro espaço responde 404 (RF-07). */
 export function excluirCategoria(server: string, token: string, id: number): Promise<void> {
   return request<void>(server, caminhoCategoria(id), { method: 'DELETE' }, token);
+}
+
+const LANCAMENTOS = '/financas/lancamentos';
+
+function caminhoLancamento(id: number): string {
+  return caminhoFinanceiro(LANCAMENTOS, id);
+}
+
+/**
+ * Confere o item de lançamento antes de a resposta virar lista/formulário.
+ *
+ * O `id` é interpolado nas URLs de escrita, `tipo` define o sinal de exibição e os ids de conta/
+ * categoria resolvem os nomes na tela. Só o que a tela lê é validado: `id`/`contaId`/`categoriaId`
+ * inteiros seguros e positivos, `tipo` do contrato, `descricao` string, `valorCentavos` inteiro
+ * positivo dentro do teto, `moeda` ISO 4217 de 2 casas, `data` de calendário, `pagoEm` nulo ou data
+ * de calendário (**sem** relação obrigatória com `data` — §8.2), `observacao` nula/string, `versao`
+ * e os timestamps ISO. O servidor continua sendo a autoridade do conteúdo.
+ */
+function lancamentoValido(item: unknown): item is LancamentoFinanceiro {
+  if (typeof item !== 'object' || item === null) return false;
+  const lancamento = item as Partial<LancamentoFinanceiro>;
+  return typeof lancamento.id === 'number' && Number.isSafeInteger(lancamento.id) && lancamento.id > 0
+    && tipoLancamentoValido(lancamento.tipo)
+    && typeof lancamento.descricao === 'string'
+    && valorLancamentoValido(lancamento.valorCentavos)
+    && moedaValida(lancamento.moeda)
+    && dataApiValida(lancamento.data)
+    && pagoEmValido(lancamento.pagoEm)
+    && typeof lancamento.contaId === 'number'
+    && Number.isSafeInteger(lancamento.contaId) && lancamento.contaId > 0
+    && typeof lancamento.categoriaId === 'number'
+    && Number.isSafeInteger(lancamento.categoriaId) && lancamento.categoriaId > 0
+    && (lancamento.observacao === null || typeof lancamento.observacao === 'string')
+    && typeof lancamento.versao === 'number' && Number.isSafeInteger(lancamento.versao)
+    && dataHoraIsoValida(lancamento.criadoEm)
+    && dataHoraIsoValida(lancamento.atualizadoEm);
+}
+
+/**
+ * Lê o corpo de `GET /api/financas/lancamentos` e recusa a lista inteira se algum item estiver fora
+ * do contrato (mensagem genérica + "Tentar novamente" na tela, em vez de esconder o lançamento ou
+ * quebrar a renderização).
+ */
+export function lerLancamentos(body: unknown): LancamentoFinanceiro[] {
+  if (!Array.isArray(body)) throw new Error('Resposta inesperada do servidor.');
+  const lancamentos = body.filter(lancamentoValido);
+  if (lancamentos.length !== body.length) throw new Error('Resposta inesperada do servidor.');
+  return lancamentos;
+}
+
+/**
+ * `GET /api/financas/lancamentos` — rota de compatibilidade: devolve o array na ordem do servidor
+ * (`data desc`, `id desc`), sem query. Filtros/paginação são da F1-T06 (`/lancamentos/consulta`).
+ *
+ * Nenhum id de espaço/usuário vai no request: o servidor o deriva da sessão (RC-04).
+ */
+export function listarLancamentos(server: string, token: string): Promise<LancamentoFinanceiro[]> {
+  return request<unknown>(server, LANCAMENTOS, {}, token).then(lerLancamentos);
+}
+
+/**
+ * `POST /api/financas/lancamentos` com `Idempotency-Key` (RN-100). Repetir a mesma chave com o mesmo
+ * payload devolve o mesmo 201/corpo/`Location` sem criar de novo; por isso a tela reusa a chave na
+ * retentativa. `moeda` não vai no corpo: a API usa a da conta (RN-005).
+ */
+export function criarLancamento(
+  server: string,
+  token: string,
+  dados: LancamentoFinanceiroCriacao,
+  idempotencyKey: string,
+): Promise<LancamentoFinanceiro> {
+  if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim()) {
+    throw new Error('Chave de idempotência ausente.');
+  }
+  return request<LancamentoFinanceiro>(server, LANCAMENTOS, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(dados),
+  }, token);
+}
+
+/** `PUT /api/financas/lancamentos/{id}` — substituição completa; a `versao` vencida responde 409 (RN-103). */
+export function atualizarLancamento(
+  server: string,
+  token: string,
+  id: number,
+  dados: LancamentoFinanceiroAtualizacao,
+): Promise<LancamentoFinanceiro> {
+  return request<LancamentoFinanceiro>(server, caminhoLancamento(id), {
+    method: 'PUT',
+    body: JSON.stringify(dados),
+  }, token);
+}
+
+/** `DELETE /api/financas/lancamentos/{id}` — 204; inexistente/outro espaço responde 404 (RC-07). */
+export function excluirLancamento(server: string, token: string, id: number): Promise<void> {
+  return request<void>(server, caminhoLancamento(id), { method: 'DELETE' }, token);
 }
