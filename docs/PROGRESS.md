@@ -7,38 +7,40 @@ _Última atualização: 2026-12-01_
 
 ## Estado atual
 - Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile, F0-T08-mobile,
-  F0-T09-mobile, F1-T01-mobile, F1-T02-mobile, F1-T03-mobile e F1-T04-mobile concluídas** (seletor/casca com flag
-  e preferência local; dinheiro em centavos, data sem fuso, Problem Details e os campos
+  F0-T09-mobile, F1-T01-mobile, F1-T02-mobile, F1-T03-mobile, F1-T04-mobile e F1-T05-mobile concluídas**
+  (seletor/casca com flag e preferência local; dinheiro em centavos, data sem fuso, Problem Details e os campos
   `CampoDinheiro`/`CampoData`; **Contas financeiras**; **Categorias financeiras** em dois níveis com conjunto
   padrão; **Lançamentos** de receita/despesa com pago/pendente por `pagoEm`; **Transferências** entre contas como
-  uma linha neutra, editáveis/excluíveis pelo `grupoId`). Falta fechar a F0 no web (linkar a assinatura no §8) e
-  abrir o PR.
+  uma linha neutra, editáveis/excluíveis pelo `grupoId`; **Saldos** realizado/previsto e totais do servidor na tela
+  de Contas). Falta fechar a F0 no web (linkar a assinatura no §8) e abrir o PR.
 - Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
   módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho; Finanças >
   Planejar abre as telas de Contas e Categorias (rotas ocultas, sem aba nova) e a aba **Lançamentos** lista, cria,
   edita e exclui receitas/despesas e transferências (as duas pernas em uma linha) com `Idempotency-Key`, `versao`,
-  aviso de RN-014 e pago/pendente.
+  aviso de RN-014 e pago/pendente; a tela de Contas mostra o card de **saldos** (data de referência com "Hoje",
+  `incluirArquivadas` sob demanda, realizado/previsto por conta e os dois totais do servidor, sem soma no app).
 - Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; demais telas
-  financeiras (resumo real, saldos, filtros/paginação e ajustes).
+  financeiras (resumo real, filtros/paginação e ajustes).
 
 ## Em andamento
 - [ ] Fechar a F0 no `organiza-ai-web`: linkar `docs/financas/THREAT-MODEL-MOBILE.md` na seção 8 do
   `docs/financas/THREAT-MODEL.md` e marcar a F0-T09 no roadmap (o orquestrador atualiza sem commit; o dono commita
   o web; o executor não edita o web).
-- [ ] F1-T05/F1-T06/F1-T07 mobile: saldos, lista filtrada/paginada e ajuste; até lá, a lista de Lançamentos
-  falha fechada se encontrar `AJUSTE` criado no web (D35/D44) e respeita o limite de 1.000 da rota de
-  compatibilidade. Transferências (F1-T04) já são exibidas/geridas no app.
+- [ ] F1-T06/F1-T07 mobile: lista filtrada/paginada e ajuste; até lá, a lista de Lançamentos falha fechada se
+  encontrar `AJUSTE` criado no web (D35/D44) e respeita o limite de 1.000 da rota de compatibilidade.
+  Transferências (F1-T04) e saldos (F1-T05) já estão no app.
 
 ## Próximas tarefas
 1. Fechar a F0 no web (assinatura mobile linkada no §8) e abrir o PR da `fase/F0`.
 2. Acompanhar a primeira execução do `CI Mobile` (secret `DEV_STANDARDS_TOKEN` já criado).
 3. Publicar o 3.3.1 nas lojas (pré-requisito).
 4. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência do dono**, fora do escopo das sub-tarefas da F0.
-5. Próxima parte mobile da F1 (ajustes/saldos/filtros) consumindo os contratos do web.
+5. Próxima parte mobile da F1 (ajustes/filtros/paginação) consumindo os contratos do web.
 
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T05-mobile: card de **Saldos** na tela de Contas (sem rota/aba nova) consumindo `GET /api/financas/saldos` numa leitura estrita do §8 (moeda ISO, `hoje`/`data` de calendário, `contaId` seguro/positivo, centavos inteiros seguros, `tipo`/`arquivada`/`dataSaldoInicial`); primeira carga **sem `data`** e campo com o `hoje` do servidor, "Hoje" reconsulta sem `data`, "Ver saldo" aplica a data digitada; valores/totais **literais do servidor** (nunca somados; total incoerente com as linhas continua exibido) e `—` só para valor/moeda fora do contrato; `incluirArquivadas` sob demanda (RN-015); `errors[data]` no campo, erro dos saldos independente da lista com retry próprio; recarga pós-escrita/pull/"Atualizar" com a data pedida; 401 no `expire`; storage zero | `docs/auto/DECISOES-F1.md` (D57–D64), spec `F1-T05` §8/§13 |
 | 2026-12-01 | F1-T04-mobile: modo **Transferência** no formulário da aba Lançamentos (a aba "+" segue com F1-T09); as duas pernas viram **uma linha neutra** (`Origem → Destino`, valor sem sinal) com estado `completa`/`parcial`/`divergente` e ações só no par completo; `POST/PUT/DELETE` por `grupoId` (UUID validado antes do `fetch`), `Idempotency-Key` só no POST e `versao` das duas pernas no PUT; resposta validada (`lerTransferencia`); `TRANSFERENCIA` deixa de falhar fechada e só `AJUSTE` continua até F1-T07; mesma conta local + 422 no `contaDestinoId`, aviso de moedas diferentes, contas arquivadas só na edição, 409/404/401/429 e storage zero | `docs/auto/DECISOES-F1.md` (D46–D52), spec `F1-T04` §8/§9 |
 | 2026-12-01 | F1-T03-mobile (rodada 1): campos bloqueados durante o envio (achado médio); `Idempotency-Key` por sessão do formulário (limpa ao fechar/abrir em Lançamentos, Contas e Categorias, mantendo o reuso na retentativa); pull-to-refresh desabilitado com formulário aberto; erro tipado/mensagem própria de falha fechada para `TRANSFERENCIA`/`AJUSTE` com a flag `app.modulos.financas.habilitado=false` até F1-T04/T07-mobile; RA8 corrigido (descrição/observação também na criação); lista sem virtualização como dívida da F1-T06-mobile | `docs/auto/DECISOES-F1.md` (D41–D45), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T03-mobile: aba Lançamentos preenchida com carga conjunta de lançamentos/contas/categorias; lista na ordem do servidor com sinal pelo tipo, data pt-BR, pago/pendente por `pagoEm`; criação com `Idempotency-Key` e `pagoEm` = hoje quando pago; `PUT` com `versao`; categoria filtrada pela natureza; conta/categoria arquivada só na edição da que já usa; aviso de RN-014 sem bloquear; 409/404 encerram a edição, 413/422/429 pela `message`, 401 delega ao `expire`; leitura estrita do contrato F1-T03 (transferência/ajuste ficam para F1-T04/T07-mobile) | `docs/auto/DECISOES-F1.md` (D34–D40), spec `F1-T03` §8/§13 |
@@ -138,7 +140,8 @@ _Última atualização: 2026-12-01_
 - F1-T03-mobile (F1-T06): a rota de compatibilidade `GET /api/financas/lancamentos` limita a 1.000 itens; acima
   responde 422 `CONSULTA_MUITO_AMPLA`, exibido pela `message` com retry. A tela usa `ScrollView` **sem
   virtualização** — dívida de performance aceita com dona **F1-T06-mobile**, que substitui a lista pela consulta
-  paginada (busca/"carregar mais"). Filtros/busca/paginação e saldos não existem no app (F1-T06/F1-T05).
+  paginada (busca/"carregar mais"). Filtros/busca/paginação continuam sem tela no app (F1-T06); saldos chegaram na
+  **F1-T05** (somente leitura na tela de Contas).
 - F1-T03-mobile (RA8): a captura de tela/app switcher passa a expor **valor e descrição** de lançamentos na lista
   **e no formulário (criação e edição, inclusive antes de salvar)** e a **observação** no formulário, além do
   saldo de Contas e dos nomes de Categoria; risco segue **aceito** (média severidade), decisão do dono sobre
@@ -164,6 +167,23 @@ _Última atualização: 2026-12-01_
 - F1-T04-mobile: 429 por instância (DD-02), 401 dos providers, cache HTTP, backup do token e chave sem Web Crypto
   seguem com F1-T10-mobile/3.4/LGPD; a chave de idempotência em memória (perde ao fechar a aba/app) segue como risco
   aceito (W12 no web).
+- F1-T05-mobile (2026-12-01): card de **saldos** na tela de Contas — `GET /api/financas/saldos` somente leitura,
+  primeira carga sem `data` e campo com o `hoje` do servidor, "Hoje" sem `data`, toggle de arquivadas, realizado/
+  previsto por conta e os dois totais literais do servidor (sem soma no cliente), `errors[data]` no campo, erro
+  independente da lista e recarga pós-escrita/pull/"Atualizar". `npm run verify` full **verde** (36 suítes /
+  419 testes, typecheck, lint e export Web/iOS/Android); commit local na `fase/F1`, sem push. Nenhum teste
+  existente foi alterado/desativado (os mocks de `contas.test.tsx`/`financas.test.tsx` só passaram a responder a
+  nova leitura com um corpo vazio válido).
+- F1-T05-mobile (RA8): a captura de tela/app switcher passa a expor também **saldo realizado/previsto por conta e
+  os dois totais** na tela de Contas; risco segue **aceito** (média), sem dependência nova, revisão em F2/F1-T10.
+- F1-T05-mobile: resposta de saldos fora do contrato vira erro com "Tentar novamente os saldos" (não `—`); o `—` é
+  defesa do formatador para valor não seguro/moeda inválida e está em `tests/saldos-dominio.test.ts` (D58/D59).
+- F1-T05-mobile (F1-T06/T08): filtros/paginação continuam com F1-T06; dashboard/medição de p95 e a borda do total
+  com uma perna de transferência em conta arquivada (`incluirArquivadas=false`) são de produto/backend da F1-T08 —
+  o card mostra o total literal, sem corrigi-lo no cliente (D164 do web).
+- F1-T05-mobile: validação em aparelho físico pendente (digitação da data no card, atalho "Hoje", toggle de
+  arquivadas, totais em telas estreitas e anúncio da região viva/leitor de tela). Os testes cobrem comportamento,
+  não o visual.
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
@@ -246,3 +266,13 @@ _Última atualização: 2026-12-01_
   para a criação (D45); lista sem virtualização fica com F1-T06-mobile. Testes novos: 10 (349 no total).
 - A chave de idempotência e o `Retry-After` continuam sendo os mesmos utilitários da F1-T01; não há dependência
   nova nesta entrega.
+- F1-T05-mobile: entregue em `src/types/financas.ts` (`ContaSaldo`/`SaldosDoEspaco`/`SaldosConsulta`),
+  `src/domain/financas/saldos.ts` (`formatarValorSaldo`, com `—` fora do contrato), `src/features/financas/
+  SaldosCard.tsx` + integração na `ContasScreen` (leitura própria, recarga pós-escrita/pull/"Atualizar" e valores
+  por conta na linha) e `src/services/financas.ts` (`lerSaldos` + `saldos`). Testes novos em
+  `tests/{saldos,saldos-dominio,financas-saldos-servico}.test.*` (22) e os mocks de `contas.test.tsx`/
+  `financas.test.tsx` passaram a responder a nova leitura com um corpo vazio válido; nenhuma asserção existente
+  foi alterada. Gate `npm run verify` full verde em 2026-12-01: **36 suítes / 419 testes**. Decisões D57–D64.
+- F1-T05-mobile (próximas): a resposta de saldos é validada estritamente (resposta fora do contrato → erro com
+  retry, não `—`); o `—` é defesa do formatador. A borda do total com perna arquivada e a medição de p95 do
+  endpoint seguem com a F1-T08; `data`/`incluirArquivadas` vivem só no estado da tela (sem URL), como no web.

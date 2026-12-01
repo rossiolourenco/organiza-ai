@@ -8,17 +8,21 @@ import {
 import { useAuth } from '../../state/AuthProvider';
 import { ApiError, isNetworkError } from '../../services/api';
 import {
-  arquivar, atualizarConta, criarConta, desarquivar, excluirConta, listarContas,
+  arquivar, atualizarConta, criarConta, desarquivar, excluirConta, listarContas, saldos as buscarSaldos,
 } from '../../services/financas';
-import { ContaFinanceira, ContaFinanceiraCriacao, ROTULOS_TIPO } from '../../types/financas';
+import {
+  ContaFinanceira, ContaFinanceiraCriacao, ContaSaldo, ROTULOS_TIPO, SaldosDoEspaco,
+} from '../../types/financas';
 import { formatarDataApi } from '../../domain/financas/data';
 import { corContaValida } from '../../domain/financas/contas';
 import { formatarCentavos, moedaValida, normalizarMoeda } from '../../domain/financas/dinheiro';
+import { formatarValorSaldo } from '../../domain/financas/saldos';
 import { chaveIdempotencia } from '../../domain/financas/idempotencia';
 import { ErroDeFormulario, traduzirErroDeTransporte } from '../../domain/financas/problema-api';
 import { tokens, useTheme } from '../../theme/ThemeProvider';
 import { ContaFormulario } from './ContaFormulario';
 import { ModuloSeletor } from './ModuloSeletor';
+import { SaldosCard } from './SaldosCard';
 
 /** Converte o erro do transporte no que o formulário exibe; `detail`/corpo cru nunca são lidos. */
 function problemaDe(erro: unknown): ErroDeFormulario {
@@ -53,8 +57,18 @@ function dataFormatada(conta: ContaFinanceira): string {
   return formatarDataApi(conta.dataSaldoInicial) ?? String(conta.dataSaldoInicial ?? '—');
 }
 
-function LinhaConta({ conta, bloqueado, onEditar, onArquivar, onDesarquivar, onExcluir }: {
+/** Realizado/previsto da conta na data do card, exatamente como o servidor devolveu (sem soma). */
+function textoSaldoDaConta(saldo: ContaSaldo): string {
+  return `Realizado ${formatarValorSaldo(saldo.saldoRealizadoCentavos, saldo.moeda)}`
+    + ` · Previsto ${formatarValorSaldo(saldo.saldoPrevistoCentavos, saldo.moeda)}`;
+}
+
+function LinhaConta({
+  conta, saldo, bloqueado, onEditar, onArquivar, onDesarquivar, onExcluir,
+}: {
   conta: ContaFinanceira;
+  /** Saldo da conta na última leitura (RN-015); `null` quando ela ficou fora da resposta. */
+  saldo: ContaSaldo | null;
   bloqueado: boolean;
   onEditar: (conta: ContaFinanceira) => void;
   onArquivar: (conta: ContaFinanceira) => void;
@@ -74,6 +88,7 @@ function LinhaConta({ conta, bloqueado, onEditar, onArquivar, onDesarquivar, onE
           <Label muted size="micro">
             {rotuloDoTipo(conta.tipo)} · {dataFormatada(conta)}
           </Label>
+          {saldo ? <Label muted size="micro" numberOfLines={1}>{textoSaldoDaConta(saldo)}</Label> : null}
         </View>
       </Row>
       <View style={{ alignItems: 'flex-end', gap: 1 }}>
@@ -124,14 +139,29 @@ export default function ContasScreen() {
   const [editando, setEditando] = useState<ContaFinanceira | null>(null);
   const [confirmando, setConfirmando] = useState<ContaFinanceira | null>(null);
   const [esperaSegundos, setEsperaSegundos] = useState<number | null>(null);
+  const [saldos, setSaldos] = useState<SaldosDoEspaco | null>(null);
+  const [saldosCarregando, setSaldosCarregando] = useState(true);
+  const [erroSaldos, setErroSaldos] = useState<string | null>(null);
+  const [erroSaldosCampo, setErroSaldosCampo] = useState<string | null>(null);
+  const [dataReferencia, setDataReferencia] = useState<string | null>(null);
+  const [incluirArquivadas, setIncluirArquivadas] = useState(false);
 
   const geracao = useRef(0);
+  const geracaoSaldos = useRef(0);
   const montado = useRef(true);
   const timerEspera = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Trava síncrona do envio: dois toques no mesmo frame não disparam duas criações (D3). */
   const enviando = useRef(false);
   /** Chave pendente do envio: reusa na retentativa do mesmo payload e renova ao mudar os dados (D29). */
   const chavePendente = useRef<{ chave: string; impressao: string } | null>(null);
+  /** Última data pedida aos saldos (`null` = "hoje" do servidor); usada por retry, toggle e recargas (D174). */
+  const dataSolicitada = useRef<string | null>(null);
+  /** `incluirArquivadas` em ref: a consulta não muda de identidade quando o toggle muda (efeito de sessão). */
+  const incluirArquivadasRef = useRef(false);
+  /** Primeira resposta de saldos preenche o campo só se o usuário não digitou (D174). */
+  const primeiraCargaSaldos = useRef(true);
+  /** Último valor entregue pelo campo da data (para não sobrescrever digitação em voo). */
+  const dataDigitada = useRef<string | null>(null);
 
   useEffect(() => {
     montado.current = true;
@@ -141,11 +171,56 @@ export default function ContasScreen() {
     };
   }, []);
 
+  const carregarSaldos = useCallback(async (data: string | null, atualizarCampo = false) => {
+    if (!server || !token) { setSaldosCarregando(false); return; }
+    const atual = ++geracaoSaldos.current;
+    // Gravada antes do request: o retry/recarga repete o que foi pedido, não a última resposta (D174).
+    dataSolicitada.current = data;
+    setSaldosCarregando(true);
+    setErroSaldos(null);
+    setErroSaldosCampo(null);
+    try {
+      const resposta = await buscarSaldos(server, token, {
+        data,
+        incluirArquivadas: incluirArquivadasRef.current,
+      });
+      if (atual !== geracaoSaldos.current || !montado.current) return;
+      setSaldos(resposta);
+      // A partir daqui a recarga de fundo repete a data efetiva que o servidor aplicou.
+      dataSolicitada.current = resposta.data;
+      if (primeiraCargaSaldos.current) {
+        primeiraCargaSaldos.current = false;
+        // Só preenche o campo se o usuário não digitou enquanto a primeira carga corria (D174).
+        atualizarCampo = dataDigitada.current === null;
+      }
+      if (atualizarCampo) {
+        dataDigitada.current = resposta.data;
+        setDataReferencia(resposta.data);
+      }
+      setSaldosCarregando(false);
+    } catch (e) {
+      if (atual !== geracaoSaldos.current || !montado.current) return;
+      // Independe da lista: o card mostra o problema e a lista de contas continua utilizável (D170).
+      const problema = problemaDe(e);
+      const mensagemCampo = problema.campos.data ?? null;
+      setSaldos(null);
+      // Com `errors[data]`, o texto específico fica no campo (sem duplicar no card) e o card diz o contexto.
+      setErroSaldos(mensagemCampo
+        ? `Não foi possível carregar os saldos. ${problema.mensagem}` : problema.mensagem);
+      setErroSaldosCampo(mensagemCampo);
+      setSaldosCarregando(false);
+      if (statusDe(e) === 401) expire(token);
+    }
+  }, [server, token, expire]);
+
   const carregar = useCallback(async (preservarMensagem = false) => {
-    if (!server || !token) { setCarregando(false); return; }
+    if (!server || !token) { setCarregando(false); setSaldosCarregando(false); return; }
     const atual = ++geracao.current;
     setCarregando(true);
     if (!preservarMensagem) { setErro(null); setErroCarga(null); }
+    // Escritas na conta (criar/editar/arquivar/desarquivar/excluir) e "Atualizar" mudam os saldos:
+    // relê com a última data pedida (D171).
+    void carregarSaldos(dataSolicitada.current);
     try {
       const lista = await listarContas(server, token, true);
       if (atual !== geracao.current || !montado.current) return;
@@ -158,9 +233,21 @@ export default function ContasScreen() {
     } finally {
       if (atual === geracao.current && montado.current) setCarregando(false);
     }
-  }, [server, token, expire]);
+  }, [server, token, expire, carregarSaldos]);
 
   useEffect(() => {
+    // Troca de sessão: zera também o estado dos saldos e a data pedida antes de recarregar.
+    geracaoSaldos.current += 1;
+    dataSolicitada.current = null;
+    incluirArquivadasRef.current = false;
+    primeiraCargaSaldos.current = true;
+    dataDigitada.current = null;
+    setSaldos(null);
+    setSaldosCarregando(true);
+    setErroSaldos(null);
+    setErroSaldosCampo(null);
+    setDataReferencia(null);
+    setIncluirArquivadas(false);
     setContas([]);
     setFormAberto(false);
     setEditando(null);
@@ -222,6 +309,43 @@ export default function ContasScreen() {
       timerEspera.current = null;
       if (montado.current) setEsperaSegundos(null);
     }, segundos * 1000);
+  }
+
+  function alterarDataReferencia(valor: string | null) {
+    dataDigitada.current = valor;
+    setDataReferencia(valor);
+    // A mensagem de `errors[data]` vale para a tentativa anterior; digitar de novo limpa o campo.
+    setErroSaldosCampo(null);
+  }
+
+  /** Aplica a data digitada; vazio/incompleta não chama a API (o servidor decide o "hoje" só no "Hoje"). */
+  function consultarSaldos() {
+    if (saldosCarregando) return;
+    if (dataReferencia === null) {
+      setErroSaldosCampo('Informe a data de referência ou use Hoje.');
+      return;
+    }
+    setErroSaldosCampo(null);
+    void carregarSaldos(dataReferencia, true);
+  }
+
+  /** Reconsulta **sem** `data`: o servidor decide o "hoje" do fuso do espaço (RN-080). */
+  function verHoje() {
+    if (saldosCarregando) return;
+    setErroSaldosCampo(null);
+    void carregarSaldos(null, true);
+  }
+
+  /** "Tentar novamente os saldos": repete a data pedida (ou hoje, se nunca houve consulta). */
+  function recarregarSaldos() {
+    if (saldosCarregando) return;
+    void carregarSaldos(dataSolicitada.current);
+  }
+
+  function alternarArquivadas(valor: boolean) {
+    incluirArquivadasRef.current = valor;
+    setIncluirArquivadas(valor);
+    void carregarSaldos(dataSolicitada.current);
   }
 
   function removerEdicaoSeFor(contaId: number) {
@@ -334,6 +458,8 @@ export default function ContasScreen() {
   const ativas = contas.filter(conta => !conta.arquivada);
   const arquivadas = contas.filter(conta => conta.arquivada);
   const moeda = normalizarMoeda(editando?.moeda ?? contas[0]?.moeda ?? 'BRL');
+  const saldosPorConta = new Map<number, ContaSaldo>(
+    (saldos?.contas ?? []).map(item => [item.contaId, item]));
 
   return <Screen title="Contas" eyebrow="FINANÇAS" subtitle="Onde o seu dinheiro fica."
     headerExtra={<ModuloSeletor />}
@@ -356,6 +482,17 @@ export default function ContasScreen() {
       onCancelar={fecharFormulario}
       onEditar={limparMensagens} /> : null}
 
+    <SaldosCard saldos={saldos} carregando={saldosCarregando} erro={erroSaldos}
+      erroCampo={erroSaldosCampo} dataReferencia={dataReferencia}
+      incluirArquivadas={incluirArquivadas}
+      atualizando={salvando || ocupado || carregando}
+      onDataChange={alterarDataReferencia}
+      onConsultar={consultarSaldos}
+      onHoje={verHoje}
+      onAlternarArquivadas={alternarArquivadas}
+      onTentarNovamente={recarregarSaldos}
+      onAtualizar={() => { void carregar(); }} />
+
     {erroCarga ? <ErrorState message={erroCarga} retry={() => { void carregar(); }} /> : null}
 
     {carregando && contas.length === 0 ? <LoadingSkeleton rows={4} label="Carregando contas" /> : null}
@@ -368,7 +505,8 @@ export default function ContasScreen() {
     {ativas.length > 0 ? <>
       <SectionHeader title="Ativas"
         subtitle={`${ativas.length} ${ativas.length === 1 ? 'conta ativa' : 'contas ativas'}`} />
-      {ativas.map(conta => <LinhaConta key={conta.id} conta={conta} bloqueado={acoesBloqueadas}
+      {ativas.map(conta => <LinhaConta key={conta.id} conta={conta}
+        saldo={saldosPorConta.get(conta.id) ?? null} bloqueado={acoesBloqueadas}
         onEditar={abrirEdicao} onArquivar={alvo => { void executarAcao(alvo, 'Conta arquivada.', arquivar); }}
         onDesarquivar={alvo => { void executarAcao(alvo, 'Conta desarquivada.', desarquivar); }}
         onExcluir={alvo => { if (!acoesBloqueadas) setConfirmando(alvo); }} />)}
@@ -376,7 +514,8 @@ export default function ContasScreen() {
 
     {arquivadas.length > 0 ? <>
       <SectionHeader title="Arquivadas" subtitle="Mantêm o histórico e podem ser desarquivadas." />
-      {arquivadas.map(conta => <LinhaConta key={conta.id} conta={conta} bloqueado={acoesBloqueadas}
+      {arquivadas.map(conta => <LinhaConta key={conta.id} conta={conta}
+        saldo={saldosPorConta.get(conta.id) ?? null} bloqueado={acoesBloqueadas}
         onEditar={abrirEdicao} onArquivar={alvo => { void executarAcao(alvo, 'Conta arquivada.', arquivar); }}
         onDesarquivar={alvo => { void executarAcao(alvo, 'Conta desarquivada.', desarquivar); }}
         onExcluir={alvo => { if (!acoesBloqueadas) setConfirmando(alvo); }} />)}

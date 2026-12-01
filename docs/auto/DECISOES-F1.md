@@ -738,3 +738,108 @@
 - **Motivo:** evita carregar estado da sessão anterior (chave/timer/confirmação) para uma nova sessão, mesmo que
   hoje a tela seja desmontada pelo guard de sessão; é higiene de estado, sem mudança de comportamento no caminho
   feliz.
+
+## F1-T05-mobile (2026-12-01) — saldos realizado e previsto
+
+### D57 — Card de saldos na tela de Contas, sem rota nem aba nova
+- **Contexto:** a spec §9/§13 coloca o card de saldos na tela de contas (o web o pôs em `/financas/contas`) e o app
+  tem cinco abas fixas (ADR-0003) com Contas em rota oculta (D1).
+- **Opções:** (a) aba/tela nova de saldos; (b) card na tela de Contas com os valores por conta nas linhas existentes;
+  (c) card no Resumo.
+- **Escolha:** (b). `SaldosCard` entra na `ContasScreen` (depois do formulário e antes da lista), os totais ficam no
+  card e o **realizado/previsto de cada conta** entra na linha que já mostra o saldo inicial; nenhuma rota, aba ou
+  item de menu mudou. O Resumo segue com a casca honesta até a F1-T08.
+- **Motivo:** mesma escolha do web (D166): o usuário vê "o que tem" junto das contas que alimentam o cálculo, sem
+  antecipar o dashboard (F1-T08) nem criar sexta aba.
+
+### D58 — Totais e valores são os do servidor; `—` só para valor fora do contrato
+- **Contexto:** RN-015/D153 definem o total como a soma **exata** das contas devolvidas e a D168 do web proíbe
+  recalcular no cliente. A resposta pode trazer um total que não "fecha" com as linhas (perna arquivada, D164).
+- **Escolha:** os totais do card e o par realizado/previsto de cada linha vêm **literalmente** do corpo; nenhuma
+  soma/subtração/conversão existe no app. `formatarValorSaldo` (domínio) formata centavos + moeda e devolve `—`
+  apenas para moeda fora do contrato (não ISO 4217 de 2 casas) ou valor fora do intervalo seguro — nunca troca a
+  moeda por `BRL`. O serviço valida inteiros seguros antes de renderizar, então `—` é defesa em profundidade (mesma
+  do D177 do web), coberta em teste de domínio.
+- **Motivo:** o servidor é a autoridade do saldo (ADR-0003); exibir um total recalculado esconderia a regra de
+  arquivadas/transferências e inventaria um valor que o backend não afirmou.
+
+### D59 — Serviço `saldos`: query só do que existe e leitura estrita do §8
+- **Contexto:** a rota é somente leitura e o contrato aplica `data` aos dois saldos, com `hoje`/`data` devolvidos
+  pelo servidor (RN-080) e `incluirArquivadas` explícito (RN-015).
+- **Escolha:** `saldos(server, token, { data?, incluirArquivadas? })` monta a query com `incluirArquivadas`
+  (`true`/`false`, padrão `false`) e só inclui `data` quando ela existe e é `AAAA-MM-DD`; valor fora do formato é
+  recusado **antes** do `fetch`. `lerSaldos` valida o envelope (`hoje`/`data` de calendário, `moeda` ISO de 2 casas,
+  `contas[]`) e cada item (`contaId` seguro/positivo, `nome`, `tipo` do contrato, `moeda`, `arquivada` booleana,
+  `saldoInicialCentavos`/`saldoRealizadoCentavos`/`saldoPrevistoCentavos` inteiros seguros **inclusive negativos**,
+  `dataSaldoInicial` válida) e os dois totais; um item fora do contrato **falha a resposta inteira** com "Tentar
+  novamente". Sem `Idempotency-Key`, corpo, `versao` ou id de espaço/usuário.
+- **Motivo:** repetir o rigor de D12/D23/D40 e a defesa de `caminhoConta` (id/URL) sem inventar regra; falhar a
+  resposta é mais honesto que esconder uma conta ou exibir centavos corrompidos. Totais são lidos do corpo (D58).
+
+### D60 — Primeira carga sem `data`; "Hoje" reconsulta sem `data`; campo recebe o `hoje` do servidor
+- **Contexto:** RN-080: o "hoje" é o do fuso do espaço; a data do aparelho pode estar em outro fuso e nunca deve ser
+  usada como referência. O web grava a data **pedida** separada da **aplicada** (D167/D171/D174).
+- **Escolha:** `carregarSaldos(data)` grava `dataSolicitada` antes do request; a primeira carga passa `null` (query
+  sem `data`) e, ao responder, preenche o `CampoData` com o `data` do servidor **somente se o usuário não digitou**
+  enquanto a carga corria (`dataDigitada`). "Hoje" passa `null` e atualiza o campo; "Ver saldo" passa a data do
+  campo; retry, toggle de arquivadas, pull-to-refresh, "Atualizar" e recargas pós-escrita repetem a **data pedida**
+  (após sucesso, a `data` aplicada) e não sobrescrevem a digitação em andamento.
+- **Motivo:** o servidor decide o fuso; a recarga de fundo não pode descartar um "Ver saldo" em voo nem repetir uma
+  data antiga; o campo nunca mostra uma data parcial inventada.
+
+### D61 — Erros dos saldos independentes da lista; `errors[data]` no campo
+- **Contexto:** o card convive com a lista e as escritas de conta; um 400 de data não pode derrubar a lista nem
+  esconder o que o servidor respondeu (ADR-0007/D170 do web).
+- **Escolha:** estados próprios (`saldosCarregando`, `erroSaldos`, `erroSaldosCampo`). Erro de leitura limpa os
+  números antigos e mostra o problema com "Tentar novamente os saldos" (rótulo próprio para não colidir com o
+  "Tentar novamente" da lista). `400 VALOR_INVALIDO` põe `errors[data]` no `CampoData` e o card mostra o contexto
+  **prefixado** ("Não foi possível carregar os saldos. …") para o mesmo texto não aparecer duas vezes; `404` e falha
+  de rede usam a mensagem já traduzida; `401` chama `expire`. Campo vazio não chama a API e pede a data ou "Hoje".
+- **Motivo:** o card é uma leitura independente da lista (a tabela de contas e as ações continuam utilizáveis) e o
+  texto por campo é o que o usuário corrige; o prefixo evita anúncio duplicado pelo leitor de tela.
+
+### D62 — Arquivadas sob demanda: toggle próprio e leitura só do que a tela precisa
+- **Contexto:** a lista de contas já carrega com `incluirArquivadas=true` (D2) e mostra o bloco Arquivadas; o saldo
+  segue a RN-015 (fora da lista e do total por padrão).
+- **Escolha:** o toggle "Incluir contas arquivadas no saldo" começa **desligado**, guarda o valor em `useRef` (a
+  consulta não muda de identidade quando ele muda) e reconsulta com a última data pedida; ao ligar, a resposta passa
+  a trazer a arquivada e o total do servidor a inclui; ao desligar, volta ao padrão. A linha da arquivada continua no
+  bloco Arquivadas e só ganha o texto de realizado/previsto quando a resposta a devolve.
+- **Motivo:** espelha a RN-015/D153 e a UX do web sem manter duas listas; o bloco separado (já existente) deixa
+  claro que a arquivada não entra no total padrão.
+
+### D63 — Evidência, contagens e limites
+- **Escolha:** testes novos em `tests/saldos-dominio.test.ts` (2), `tests/financas-saldos-servico.test.ts` (9) e
+  `tests/saldos.test.tsx` (11), total **22**; `tests/contas.test.tsx` e `tests/financas.test.tsx` passaram a
+  responder `/api/financas/saldos` com um corpo vazio válido no mock (a tela agora consulta ao lado da lista) — a
+  única mudança é o roteamento do mock, **nenhuma asserção existente foi alterada ou removida**. Gate `npm run
+  verify` full verde em 2026-12-01 — **36 suítes / 419 testes** (397 anteriores + 22), typecheck, lint e export
+  Web/iOS/Android. Sem dependência nova; nenhum arquivo do web editado.
+- **Limites:** validação estrita faz resposta corrompida virar erro com retry (o `—` fica como defesa do
+  formatador); filtros/paginação continuam com F1-T06; dashboard e medição de p95 são F1-T08; ajuste é F1-T07; a
+  borda do total com perna arquivada é de produto da F1-T08 (D164 do web); validação em aparelho físico (leitor de
+  tela/data/totais) segue com o dono. RA8 ampliado (D64).
+
+### D64 — RA8 passa a incluir o saldo realizado/previsto e os totais
+- **Contexto:** a tela de Contas já expunha o saldo inicial (RA8); a F1-T05 acrescenta **realizado e previsto por
+  conta** e os **dois totais** do espaço — mais números de dinheiro na mesma tela, inclusive nas arquivadas quando o
+  toggle está ligado.
+- **Escolha:** registrar a ampliação no M5/SM8/RA8 do `THREAT-MODEL-MOBILE.md`, mantendo a decisão de **risco
+  aceito**, a severidade média e a revisão em F2/F1-T10; nenhuma dependência nova, nenhum dado em storage e nenhum
+  valor em notificação.
+- **Motivo:** o documento deve refletir a exposição real (a captura mostra mais valores) sem transformar a entrega
+  numa decisão de plataforma (`expo-screen-capture`/`FLAG_SECURE`/blur seguem com o dono).
+
+### Pendências registradas na F1-T05-mobile
+
+- **Validação em aparelho físico (dono):** conferir a digitação da data no card, o atalho "Hoje", o toggle de
+  arquivadas, os totais em telas estreitas e o anúncio da região viva/leitor de tela. Os testes cobrem
+  comportamento, não o visual.
+- **Resposta fora do contrato:** vira erro com "Tentar novamente os saldos" (não `—`); o `—` fica como defesa do
+  formatador para valor não seguro/moeda inválida e é coberto em `tests/saldos-dominio.test.ts`.
+- **F1-T08:** a borda do total com uma perna de transferência em conta arquivada (`incluirArquivadas=false`) e a
+  medição de p95 do endpoint são do dashboard/backend — o card mostra o total literal, sem corrigi-lo no cliente.
+- **F1-T06:** filtros/paginação da lista não mudam o contrato de saldos; `data`/`incluirArquivadas` continuam só no
+  estado do componente (sem query string), como no web (D176).
+- **401 dos providers, cache HTTP, backup do token e chave sem Web Crypto:** seguem com **F1-T10-mobile/3.4/LGPD**,
+  como nas telas anteriores; a tela de Contas cobre o próprio 401 também na leitura de saldos.

@@ -16,9 +16,12 @@ import {
   ContaFinanceira,
   ContaFinanceiraAtualizacao,
   ContaFinanceiraCriacao,
+  ContaSaldo,
   LancamentoFinanceiro,
   LancamentoFinanceiroAtualizacao,
   LancamentoFinanceiroCriacao,
+  SaldosConsulta,
+  SaldosDoEspaco,
   TransferenciaFinanceira,
   TransferenciaAtualizacao,
   TransferenciaCriacao,
@@ -530,4 +533,84 @@ export function excluirTransferencia(
   grupoId: string,
 ): Promise<void> {
   return request<void>(server, caminhoTransferencia(grupoId), { method: 'DELETE' }, token);
+}
+
+const SALDOS = '/financas/saldos';
+
+/** `true` para centavos inteiros no intervalo seguro de `number` (aceita negativo: saldo pode ser). */
+function centavosSeguros(valor: unknown): valor is number {
+  return typeof valor === 'number' && Number.isSafeInteger(valor);
+}
+
+/**
+ * Confere o saldo de uma conta antes de a resposta virar valor na tela.
+ *
+ * O `contaId` é a chave do saldo na linha da lista e `tipo`/`moeda`/`dataSaldoInicial` acompanham o
+ * contrato; um campo com tipo errado poderia esconder o saldo ou quebrar a formatação. Só o que a tela lê
+ * é validado: `contaId` inteiro seguro e positivo, `nome` string, `tipo` do contrato, `moeda` ISO 4217 de
+ * 2 casas, `arquivada` booleana, centavos inteiros seguros (inclusive negativos, como o saldo inicial) e
+ * `dataSaldoInicial` de calendário. O servidor continua sendo a autoridade do conteúdo.
+ */
+function contaSaldoValida(item: unknown): item is ContaSaldo {
+  if (typeof item !== 'object' || item === null) return false;
+  const conta = item as Partial<ContaSaldo>;
+  return typeof conta.contaId === 'number' && Number.isSafeInteger(conta.contaId) && conta.contaId > 0
+    && typeof conta.nome === 'string'
+    && tipoContaValido(conta.tipo)
+    && moedaValida(conta.moeda)
+    && typeof conta.arquivada === 'boolean'
+    && centavosSeguros(conta.saldoInicialCentavos)
+    && dataApiValida(conta.dataSaldoInicial)
+    && centavosSeguros(conta.saldoRealizadoCentavos)
+    && centavosSeguros(conta.saldoPrevistoCentavos);
+}
+
+/**
+ * Lê o corpo de `GET /api/financas/saldos` (spec F1-T05 §8.2).
+ *
+ * Valida o envelope (`hoje`/`data` de calendário, `moeda` ISO de 2 casas, `contas` como lista de itens do
+ * contrato e os dois totais como centavos inteiros seguros) e **recusa a resposta inteira** quando algo
+ * está fora do contrato — a tela mostra o erro genérico com retry em vez de exibir um valor monetário
+ * inventado. Os totais são lidos **do corpo**, nunca somados aqui (RN-015/D153).
+ */
+export function lerSaldos(body: unknown): SaldosDoEspaco {
+  if (typeof body !== 'object' || body === null) {
+    throw new Error('Resposta inesperada do servidor.');
+  }
+  const resposta = body as Partial<SaldosDoEspaco>;
+  if (!dataApiValida(resposta.hoje)
+    || !dataApiValida(resposta.data)
+    || !moedaValida(resposta.moeda)
+    || !Array.isArray(resposta.contas)
+    || !resposta.contas.every(contaSaldoValida)
+    || !centavosSeguros(resposta.totalRealizadoCentavos)
+    || !centavosSeguros(resposta.totalPrevistoCentavos)) {
+    throw new Error('Resposta inesperada do servidor.');
+  }
+  return body as SaldosDoEspaco;
+}
+
+/**
+ * `GET /api/financas/saldos` — leitura pura dos saldos realizado/previsto por conta e dos totais do espaço.
+ *
+ * `data` só vai na URL quando existe e é data de calendário (`AAAA-MM-DD`); ausente/vazia deixa o servidor
+ * decidir o "hoje" do fuso do espaço (RN-080) — o app nunca envia a data do aparelho como "hoje". Um valor
+ * fora do formato é recusado **antes** do `fetch` (defesa em profundidade; a tela já valida pelo campo).
+ * `incluirArquivadas` vai explícito (padrão `false`, RN-015). Não há `Idempotency-Key`, corpo nem
+ * `versao`: a rota é somente leitura (RN-100..103 não se aplicam) e nenhum id de espaço/usuário vai no
+ * request (o servidor o deriva da sessão).
+ */
+export async function saldos(
+  server: string,
+  token: string,
+  consulta: SaldosConsulta = {},
+): Promise<SaldosDoEspaco> {
+  const parametros = [`incluirArquivadas=${consulta.incluirArquivadas === true ? 'true' : 'false'}`];
+  const data = consulta.data ?? null;
+  if (data !== null && data !== '') {
+    if (!dataApiValida(data)) throw new Error('Data inválida.');
+    parametros.push(`data=${data}`);
+  }
+  const corpo = await request<unknown>(server, `${SALDOS}?${parametros.join('&')}`, {}, token);
+  return lerSaldos(corpo);
 }

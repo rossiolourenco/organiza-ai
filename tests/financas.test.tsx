@@ -49,12 +49,23 @@ const routes = {
 const user = { id: 1, nome: 'DEMO Teste', email: 'teste@demo.invalid', token: 'test-token', server: 'http://localhost:8080' };
 const fetchMock = jest.fn();
 
+/** Corpo vazio válido de `/api/financas/saldos` (a tela de Contas consulta ao lado da lista). */
+const saldosVazios = {
+  hoje: '2026-11-29',
+  data: '2026-11-29',
+  moeda: 'BRL',
+  contas: [],
+  totalRealizadoCentavos: 0,
+  totalPrevistoCentavos: 0,
+};
+
 function mockFetch(financas: unknown) {
   fetchMock.mockReset().mockImplementation(async (url: string) => ({
     ok: true, status: 200,
     json: async () => url.endsWith('/login') ? user
       : url.endsWith('/modulos') ? { tarefas: true, financas }
-        : [],
+        : url.includes('/financas/saldos') ? saldosVazios
+          : [],
   }));
 }
 

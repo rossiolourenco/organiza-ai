@@ -67,11 +67,25 @@ function conta(campos: Partial<ContaFinanceira> = {}): ContaFinanceira {
   };
 }
 
+/** Corpo vazio válido de `/api/financas/saldos` (a tela consulta ao lado da lista desde a F1-T05). */
+const saldosVazios = {
+  hoje: '2026-11-29',
+  data: '2026-11-29',
+  moeda: 'BRL',
+  contas: [],
+  totalRealizadoCentavos: 0,
+  totalPrevistoCentavos: 0,
+};
+
 /** Responde `/api/modulos` como ligado e delega as chamadas de contas ao teste. */
 function comModulos(handler: (url: string, options: RequestInit) => Promise<unknown>) {
   fetchMock.mockImplementation((url: string, options: RequestInit) => {
     if (String(url).endsWith('/api/modulos')) {
       return Promise.resolve(resposta({ tarefas: true, financas: true }));
+    }
+    // Leitura de saldos não é objeto deste arquivo: responde vazio válido para não virar erro de tela.
+    if (String(url).includes('/api/financas/saldos')) {
+      return Promise.resolve(resposta(saldosVazios));
     }
     return handler(String(url), options);
   });

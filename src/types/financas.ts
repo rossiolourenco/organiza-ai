@@ -225,3 +225,52 @@ export interface TransferenciaCriacao {
 export interface TransferenciaAtualizacao extends TransferenciaCriacao {
   versao: number;
 }
+
+/* ---------------------------------- saldos --------------------------------- */
+
+/**
+ * Saldo de uma conta em `GET /api/financas/saldos` (spec F1-T05 §8.2).
+ *
+ * `saldoRealizadoCentavos` é o realizado na data pedida (RN-010) e `saldoPrevistoCentavos` o previsto na
+ * mesma data, ancorado no realizado de hoje (RN-011). Os valores chegam prontos do servidor (ADR-0003):
+ * o cliente só formata centavos + `moeda` e nunca soma, subtrai ou converte.
+ */
+export interface ContaSaldo {
+  contaId: number;
+  nome: string;
+  tipo: TipoConta;
+  moeda: string;
+  arquivada: boolean;
+  saldoInicialCentavos: number;
+  dataSaldoInicial: string;
+  saldoRealizadoCentavos: number;
+  saldoPrevistoCentavos: number;
+}
+
+/**
+ * Resposta de `GET /api/financas/saldos` (spec F1-T05 §8.2).
+ *
+ * `hoje` é o dia no fuso do espaço e `data` a referência efetivamente usada (pedida ou o próprio hoje),
+ * devolvidos pelo servidor para o cliente não inferir fuso (RN-080). Os totais somam **exatamente** as
+ * contas devolvidas: por padrão as arquivadas ficam fora (RN-015) e, com `incluirArquivadas=true`, entram
+ * na lista e no total. Nenhum total é recalculado aqui.
+ */
+export interface SaldosDoEspaco {
+  hoje: string;
+  data: string;
+  moeda: string;
+  contas: ContaSaldo[];
+  totalRealizadoCentavos: number;
+  totalPrevistoCentavos: number;
+}
+
+/**
+ * Parâmetros opcionais de `GET /api/financas/saldos`.
+ *
+ * `data` ausente/nula/vazia deixa o servidor usar o "hoje" do fuso do espaço (RN-080) — o cliente nunca
+ * envia a data do aparelho como "hoje". `incluirArquivadas` (padrão `false`) liga a RN-015.
+ */
+export interface SaldosConsulta {
+  data?: string | null;
+  incluirArquivadas?: boolean;
+}
