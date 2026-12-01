@@ -69,6 +69,37 @@
   401 dos providers/cache HTTP/backup seguem com F1-T10-mobile/3.4/LGPD. Sem dependência nova, sem migration e
   nenhum arquivo de Tarefas/shell alterado.
 
+## F1-T04-mobile — transferências entre contas ✅ (2026-12-01)
+
+- **Risco:** sim (contrato `POST/PUT/DELETE /api/financas/transferencias`, `Idempotency-Key`, `versao` das duas pernas
+  e consolidação de valores na lista).
+- **Spec:** `../organiza-ai-web/docs/specs/F1-T04-transferencias.md` (Aprovada; §8 contrato, §8.2 decisões,
+  §4 RN-020..022, §9 mobile; §12 web como referência). ADR-0003.
+- **Commits:** `6d73224` (entrega) e `cff13b2` (correções da rodada 1).
+- **Entregue:** modo **Transferência** no formulário da aba Lançamentos (origem/destino, valor em centavos, data,
+  pago/pendente por `pagoEm`, descrição — **sem** categoria/observação), `Idempotency-Key` por sessão do formulário,
+  `grupoId` validado como UUID antes do `fetch`, `PUT`/`DELETE` pela unidade com a `versao` das duas pernas e tipo
+  travado na edição. A lista consolida as duas pernas em **uma linha** neutra (`Origem → Destino`, valor sem sinal),
+  classifica `completa`/`parcial`/`divergente` com textos próprios e só permite editar/excluir no par completo
+  (guarda também na função). Domínio em `src/domain/financas/transferencias.ts`; serviço/tipos em
+  `src/services/financas.ts`/`src/types/financas.ts`; testes em `tests/transferencias*`.
+- **Regras respeitadas:** nenhuma soma/reconstrução de valor; transferência não é receita/despesa; mesma conta barrada
+  no cliente e no 422 do `contaDestinoId`; aviso não bloqueante de moedas diferentes; contas arquivadas só na edição
+  das que já são usadas; nada em `AsyncStorage`/`SecureStore`; 401 no `expire` (carga/escrita/exclusão).
+- **Revisão:** `reviewer` **aprovado com ressalvas** (5 baixos) e `security-auditor` **sem achado
+  bloqueante/alto/médio** (2 baixos). Corrigidos: guarda de par completo também na exclusão, 401 na exclusão/413/409
+  `CONTA_ARQUIVADA` cobertos, citação de teste corrigida no threat model (sem promoção de status), PROGRESS sem
+  afirmar “testes intactos” e limpeza explícita de estado na troca de sessão.
+- **Gate:** `npm run verify` full **verde** (executor e orquestrador em `cff13b2`) — **33 suítes / 397 testes**,
+  typecheck, lint e export Web/iOS/Android.
+- **Limitações/pendências:** validação visual/leitor de tela em aparelho físico; `AJUSTE` continua falhando fechado
+  até a `F1-T07-mobile` (flag `app.modulos.financas.habilitado=false` enquanto isso); saldos (F1-T05) e
+  paginação/filtros/virtualização (F1-T06) pendentes; 429 por instância; 401 dos providers, cache HTTP, backup do
+  token e caches LGPD seguem com F1-T10/3.4/LGPD. Sem dependência nova, sem migration e nenhum arquivo de
+  Tarefas/shell alterado.
+- **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T04 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
+  `organiza-ai-web`).
+
 ## F1-T03-mobile — lançamentos (receita/despesa, pago/pendente) ✅ (2026-12-01)
 
 - **Risco:** sim (primeira tela com **valor de lançamento**, escrita financeira, `Idempotency-Key`, `versao` e
