@@ -6,7 +6,7 @@ import {
   SectionHeader,
 } from '../../components/ui';
 import { useAuth } from '../../state/AuthProvider';
-import { ApiError } from '../../services/api';
+import { ApiError, isNetworkError } from '../../services/api';
 import {
   arquivar, atualizarConta, criarConta, desarquivar, excluirConta, listarContas,
 } from '../../services/financas';
@@ -23,11 +23,16 @@ import { ModuloSeletor } from './ModuloSeletor';
 /** Converte o erro do transporte no que o formulário exibe; `detail`/corpo cru nunca são lidos. */
 function problemaDe(erro: unknown): ErroDeFormulario {
   if (erro instanceof ApiError) return traduzirErroDeTransporte(erro);
-  return {
-    mensagem: erro instanceof Error && erro.message
-      ? erro.message : 'Não foi possível concluir a ação. Tente novamente.',
-    campos: {},
-  };
+  // Sem `ApiError`, não repassa `Error.message` cru (pode vir de qualquer camada): falha de rede usa
+  // o texto padrão do transporte; o resto cai no genérico. Corpo fora do contrato também cai aqui.
+  if (isNetworkError(erro)) return traduzirErroDeTransporte({ status: 0 });
+  return { mensagem: 'Não foi possível concluir a ação. Tente novamente.', campos: {} };
+}
+
+/** Rótulo do tipo sem herdar protótipo: `tipo` desconhecido do servidor nunca vira objeto/`toString`. */
+function rotuloDoTipo(tipo: string): string {
+  return Object.prototype.hasOwnProperty.call(ROTULOS_TIPO, tipo)
+    ? ROTULOS_TIPO[tipo as ContaFinanceira['tipo']] : String(tipo);
 }
 
 function statusDe(erro: unknown): number {
@@ -66,11 +71,14 @@ function LinhaConta({ conta, bloqueado, onEditar, onArquivar, onDesarquivar, onE
         <View style={{ flex: 1, gap: 2 }}>
           <Label size="subtitle" weight="bold" numberOfLines={1}>{nome}</Label>
           <Label muted size="micro">
-            {ROTULOS_TIPO[conta.tipo] ?? String(conta.tipo)} · {dataFormatada(conta)}
+            {rotuloDoTipo(conta.tipo)} · {dataFormatada(conta)}
           </Label>
         </View>
       </Row>
-      <Label weight="bold" style={{ fontVariant: ['tabular-nums'] }}>{saldoFormatado(conta)}</Label>
+      <View style={{ alignItems: 'flex-end', gap: 1 }}>
+        <Label muted size="micro">Saldo inicial</Label>
+        <Label weight="bold" style={{ fontVariant: ['tabular-nums'] }}>{saldoFormatado(conta)}</Label>
+      </View>
     </Row>
     <Row>
       {conta.arquivada ? null : <IconButton icon="edit-2" label={`Editar conta ${nome}`}
@@ -119,12 +127,17 @@ export default function ContasScreen() {
   const geracao = useRef(0);
   const montado = useRef(true);
   const timerEspera = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Trava síncrona do envio: dois toques no mesmo frame não disparam duas criações (D3). */
+  const enviando = useRef(false);
   /** Chave pendente do envio: reusa na retentativa do mesmo payload e renova ao mudar os dados (D29). */
   const chavePendente = useRef<{ chave: string; impressao: string } | null>(null);
 
-  useEffect(() => () => {
-    montado.current = false;
-    if (timerEspera.current) clearTimeout(timerEspera.current);
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+      if (timerEspera.current) clearTimeout(timerEspera.current);
+    };
   }, []);
 
   const carregar = useCallback(async (preservarMensagem = false) => {
@@ -267,7 +280,8 @@ export default function ContasScreen() {
   }
 
   async function salvar(dados: ContaFinanceiraCriacao) {
-    if (!server || !token || acoesBloqueadas) return;
+    if (!server || !token || enviando.current || acoesBloqueadas) return;
+    enviando.current = true;
     limparMensagens();
     setSalvando(true);
     const edicao = editando;
@@ -285,6 +299,7 @@ export default function ContasScreen() {
     } catch (e) {
       tratarErroDeEscrita(e, !!edicao);
     } finally {
+      enviando.current = false;
       if (montado.current) setSalvando(false);
     }
   }
@@ -321,6 +336,10 @@ export default function ContasScreen() {
     {feedback ? <Text accessibilityLiveRegion="polite"
       style={{ color: colors.success, fontSize: tokens.font.caption }}>{feedback}</Text> : null}
     {!formAberto ? <ErrorState message={erro} /> : null}
+    {esperaSegundos !== null && !formAberto ? <Text accessibilityLiveRegion="polite"
+      style={{ color: colors.warning, fontSize: tokens.font.caption }}>
+      Aguarde {esperaSegundos} segundos antes de tentar novamente.
+    </Text> : null}
 
     {formAberto ? <ContaFormulario key={formChave} conta={editando} moeda={moeda} salvando={salvando}
       bloqueado={acoesBloqueadas && !salvando} esperaSegundos={esperaSegundos}

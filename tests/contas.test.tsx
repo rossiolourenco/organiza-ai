@@ -1,7 +1,10 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import ContasScreen from '../src/features/financas/ContasScreen';
+import { ContaFormulario } from '../src/features/financas/ContaFormulario';
 import { AuthProvider } from '../src/state/AuthProvider';
 import { ModuloProvider } from '../src/state/ModuloProvider';
 import { ThemeProvider } from '../src/theme/ThemeProvider';
@@ -18,6 +21,12 @@ jest.mock('expo-router', () => ({
 
 jest.mock('../src/services/sessionStorage', () => ({
   sessionStorage: { read: jest.fn(async () => null), write: jest.fn(async () => undefined) },
+}));
+
+jest.mock('expo-secure-store', () => ({
+  setItemAsync: jest.fn(async () => undefined),
+  getItemAsync: jest.fn(async () => null),
+  deleteItemAsync: jest.fn(async () => undefined),
 }));
 
 const usuario = {
@@ -119,6 +128,10 @@ describe('ContasScreen — lista', () => {
     expect(screen.getByText('-R$ 50,00')).toBeTruthy();
     expect(screen.getByText('Conta corrente · 01/11/2026')).toBeTruthy();
     expect(screen.getByText('Poupança · 31/12/2025')).toBeTruthy();
+    // RN-010: o valor da lista é o saldo inicial e vem rotulado (não é saldo realizado).
+    expect(screen.getAllByText('Saldo inicial')).toHaveLength(2);
+    expect(fetchMock.mock.calls.some(([url]) => String(url)
+      .endsWith('/api/financas/contas?incluirArquivadas=true'))).toBe(true);
     expect(screen.getByLabelText('Editar conta Conta corrente')).toBeTruthy();
     expect(screen.queryByLabelText('Editar conta Conta antiga')).toBeNull();
     expect(screen.getByLabelText('Arquivar conta Conta corrente')).toBeTruthy();
@@ -156,10 +169,19 @@ describe('ContasScreen — lista', () => {
     });
     renderContas();
 
-    await screen.findByText('Sem conexão com o servidor. Confira o endereço e a rede.');
+    await screen.findByText('Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.');
     fireEvent.press(screen.getByLabelText('Tentar novamente'));
     await screen.findByText('Conta corrente');
     expect(chamadas).toBe(2);
+  });
+
+  it('não repassa mensagem crua de corpo fora do contrato', async () => {
+    comModulos(async () => resposta({ contas: [] }));
+    renderContas();
+
+    await screen.findByText('Não foi possível concluir a ação. Tente novamente.');
+    expect(screen.queryByText('Resposta inesperada do servidor.')).toBeNull();
+    expect(screen.getByLabelText('Tentar novamente')).toBeTruthy();
   });
 });
 
@@ -273,11 +295,70 @@ describe('ContasScreen — criação', () => {
     preencherConta();
     fireEvent.press(screen.getByLabelText('Criar conta'));
     await waitFor(() => expect(chaves).toHaveLength(1));
-    await screen.findByText('Esta ação já foi enviada com outros dados. Recarregue a página e tente novamente.');
+    await screen.findByText('Esta ação já foi enviada com outros dados. Recarregue a lista e tente novamente.');
 
     fireEvent.press(screen.getByLabelText('Criar conta'));
     await waitFor(() => expect(chaves).toHaveLength(2));
     expect(chaves[1]).not.toBe(chaves[0]);
+  });
+
+  it('preserva formulário, preenchimento e chave em 409/404 do POST', async () => {
+    let status: 409 | 404 = 409;
+    const chaves: string[] = [];
+    comModulos(async (_url, options) => {
+      if (options.method === 'POST') {
+        chaves.push((options.headers as Record<string, string>)['Idempotency-Key']);
+        return resposta(status === 409
+          ? { code: 'CONFLITO_CONCORRENCIA', message: 'Conflito ao criar a conta.' }
+          : { code: 'NAO_ENCONTRADO', message: 'Recurso não encontrado.' }, status);
+      }
+      return resposta([]);
+    });
+    renderContas();
+
+    await screen.findByText('Sua primeira conta começa aqui');
+    abrirNovaConta();
+    preencherConta('Conta preservada', '5000');
+
+    fireEvent.press(screen.getByLabelText('Criar conta'));
+    await waitFor(() => expect(chaves).toHaveLength(1));
+    await screen.findByText('Conflito ao criar a conta.');
+    expect(screen.getByLabelText('Nome da conta').props.value).toBe('Conta preservada');
+    expect(screen.getByLabelText('Saldo inicial').props.value).toBe('R$ 50,00');
+
+    status = 404;
+    fireEvent.press(screen.getByLabelText('Criar conta'));
+    await waitFor(() => expect(chaves).toHaveLength(2));
+    expect(chaves[1]).toBe(chaves[0]);
+    await screen.findByText('Registro não encontrado. Atualize a lista.');
+    expect(screen.getByLabelText('Nome da conta').props.value).toBe('Conta preservada');
+  });
+
+  it('não dispara duas criações em dois toques no mesmo frame', async () => {
+    let tentativas = 0;
+    let liberarPost!: (valor: unknown) => void;
+    comModulos(async (_url, options) => {
+      if (options.method === 'POST') {
+        tentativas += 1;
+        return new Promise(resolve => { liberarPost = resolve; });
+      }
+      return resposta([]);
+    });
+    renderContas();
+
+    await screen.findByText('Sua primeira conta começa aqui');
+    abrirNovaConta();
+    preencherConta();
+
+    const botao = screen.getByLabelText('Criar conta');
+    act(() => {
+      fireEvent.press(botao);
+      fireEvent.press(botao);
+    });
+    await waitFor(() => expect(tentativas).toBe(1));
+
+    await act(async () => { liberarPost(resposta(conta(), 201)); });
+    await screen.findByText('Conta criada.');
   });
 
   it('mostra errors[] por campo e preserva o formulário no POST inválido', async () => {
@@ -289,6 +370,8 @@ describe('ContasScreen — criação', () => {
           errors: [
             { campo: 'nome', mensagem: 'Nome inválido no servidor.' },
             { campo: 'saldoInicialCentavos', mensagem: 'Saldo inválido no servidor.' },
+            { campo: 'cor', mensagem: 'Cor inválida no servidor.' },
+            { campo: 'icone', mensagem: 'Ícone inválido no servidor.' },
           ],
         }, 400);
       }
@@ -304,12 +387,16 @@ describe('ContasScreen — criação', () => {
     await screen.findByText('Confira os dados informados e tente novamente.');
     expect(screen.getByText('Nome inválido no servidor.')).toBeTruthy();
     expect(screen.getByText('Saldo inválido no servidor.')).toBeTruthy();
+    expect(screen.getByText('Cor inválida no servidor.')).toBeTruthy();
+    expect(screen.getByText('Ícone inválido no servidor.')).toBeTruthy();
     expect(screen.getByLabelText('Nome da conta')).toBeTruthy();
 
     // Erros do servidor somem quando o usuário edita o formulário (mesma regra do web).
     fireEvent.changeText(screen.getByLabelText('Nome da conta'), 'Nome corrigido');
     expect(screen.queryByText('Nome inválido no servidor.')).toBeNull();
     expect(screen.queryByText('Saldo inválido no servidor.')).toBeNull();
+    expect(screen.queryByText('Cor inválida no servidor.')).toBeNull();
+    expect(screen.queryByText('Ícone inválido no servidor.')).toBeNull();
   });
 
   it('renova a Idempotency-Key depois de um envio bem-sucedido', async () => {
@@ -409,6 +496,37 @@ describe('ContasScreen — edição concorrente', () => {
     await screen.findByText('Registro não encontrado. Atualize a lista.');
     expect(screen.queryByLabelText('Nome da conta')).toBeNull();
   });
+
+  it('trata ícone vazio como Sem ícone e preserva slug desconhecido', async () => {
+    const envio: { corpo?: Record<string, unknown> } = {};
+    comModulos(async (_url, options) => {
+      if (options.method === 'PUT') {
+        envio.corpo = JSON.parse(String(options.body)) as Record<string, unknown>;
+        return resposta(conta({ icone: 'custom-slug' }));
+      }
+      return resposta([
+        conta({ icone: '' }),
+        conta({ id: 2, nome: 'Conta custom', icone: 'custom-slug', cor: null }),
+      ]);
+    });
+    renderContas();
+
+    await screen.findByText('Conta corrente');
+    fireEvent.press(screen.getByLabelText('Editar conta Conta corrente'));
+    await screen.findByText('Editar conta');
+    expect(screen.getByLabelText('Ícone Sem ícone').props.accessibilityState)
+      .toMatchObject({ selected: true });
+
+    fireEvent.press(screen.getByLabelText('Cancelar'));
+    fireEvent.press(screen.getByLabelText('Editar conta Conta custom'));
+    await screen.findByText('Editar conta');
+    expect(screen.getByLabelText('Ícone Atual (custom-slug)').props.accessibilityState)
+      .toMatchObject({ selected: true });
+    fireEvent.press(screen.getByLabelText('Salvar alterações'));
+
+    await waitFor(() => expect(envio.corpo?.icone).toBe('custom-slug'));
+    await waitFor(() => expect(envio.corpo?.cor).toBeNull());
+  });
 });
 
 describe('ContasScreen — rate limit', () => {
@@ -436,6 +554,34 @@ describe('ContasScreen — rate limit', () => {
       act(() => { jest.advanceTimersByTime(42000); });
       await waitFor(() => expect(screen.getByLabelText('Criar conta').props.accessibilityState)
         .toMatchObject({ disabled: false }));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('mostra o Retry-After também em erro de ação (arquivar)', async () => {
+    jest.useFakeTimers();
+    try {
+      comModulos(async (url) => {
+        if (url.endsWith('/arquivar')) {
+          return resposta({ code: 'MUITAS_REQUISICOES', message: 'Muitas requisições. Aguarde e tente novamente.' },
+            429, { get: (nome: string) => (nome === 'Retry-After' ? '30' : null) });
+        }
+        return resposta([conta()]);
+      });
+      renderContas();
+
+      await screen.findByText('Conta corrente');
+      fireEvent.press(screen.getByLabelText('Arquivar conta Conta corrente'));
+
+      await screen.findByText('Muitas requisições. Aguarde e tente novamente.');
+      expect(screen.getByText('Aguarde 30 segundos antes de tentar novamente.')).toBeTruthy();
+      expect(screen.getByLabelText('Arquivar conta Conta corrente').props.accessibilityState)
+        .toMatchObject({ disabled: true });
+
+      act(() => { jest.advanceTimersByTime(30000); });
+      await waitFor(() => expect(screen.getByLabelText('Arquivar conta Conta corrente')
+        .props.accessibilityState).toMatchObject({ disabled: false }));
     } finally {
       jest.useRealTimers();
     }
@@ -480,5 +626,64 @@ describe('ContasScreen — arquivar e excluir', () => {
     await screen.findByText('Conta excluída.');
     await screen.findByText('Sua primeira conta começa aqui');
     expect(excluida).toBe(true);
+  });
+});
+
+describe('ContasScreen — persistência', () => {
+  it('não grava dado financeiro em AsyncStorage/SecureStore (carga, criação, exclusão e 401)', async () => {
+    const setItem = jest.spyOn(AsyncStorage, 'setItem');
+    jest.mocked(SecureStore.setItemAsync).mockClear();
+    try {
+      comModulos(async (url, options) => {
+        if (url.endsWith('/arquivar')) {
+          return resposta({ code: 'NAO_AUTENTICADO', message: 'Sessão expirada.' }, 401);
+        }
+        if (options.method === 'POST') return resposta(conta(), 201);
+        if (options.method === 'DELETE') return { ok: true, status: 204 };
+        return resposta([conta()]);
+      });
+      renderContas();
+
+      await screen.findByText('Conta corrente');
+      abrirNovaConta();
+      preencherConta('Conta temporária', '5000');
+      fireEvent.press(screen.getByLabelText('Criar conta'));
+      await screen.findByText('Conta criada.');
+
+      await waitFor(() => expect(screen.getByLabelText('Excluir conta Conta corrente')
+        .props.accessibilityState).toMatchObject({ disabled: false }));
+      fireEvent.press(screen.getByLabelText('Excluir conta Conta corrente'));
+      await screen.findByText('Excluir conta?');
+      fireEvent.press(screen.getByLabelText('Excluir conta'));
+      await screen.findByText('Conta excluída.');
+
+      await waitFor(() => expect(screen.getByLabelText('Arquivar conta Conta corrente')
+        .props.accessibilityState).toMatchObject({ disabled: false }));
+      fireEvent.press(screen.getByLabelText('Arquivar conta Conta corrente'));
+      await waitFor(() => expect(sessionStorage.write).toHaveBeenCalledWith(null));
+
+      expect(setItem).not.toHaveBeenCalled();
+      expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+});
+
+describe('ContaFormulario', () => {
+  it('bloqueia saldo acima do limite seguro com texto próprio', async () => {
+    const onSalvar = jest.fn();
+    render(
+      <ThemeProvider>
+        <ContaFormulario conta={conta({ saldoInicialCentavos: Number.MAX_SAFE_INTEGER + 1 })}
+          moeda="BRL" salvando={false} bloqueado={false} esperaSegundos={null}
+          erroGeral={null} errosCampo={{}} onSalvar={onSalvar}
+          onCancelar={jest.fn()} onEditar={jest.fn()} />
+      </ThemeProvider>,
+    );
+
+    fireEvent.press(screen.getByLabelText('Salvar alterações'));
+    await screen.findByText(/Saldo acima do limite suportado pelo app/);
+    expect(onSalvar).not.toHaveBeenCalled();
   });
 });

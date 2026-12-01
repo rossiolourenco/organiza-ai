@@ -22,7 +22,7 @@ const MENSAGENS_POR_CODIGO = new Map<string, string>([
   ['CONFLITO', 'Este registro foi alterado por outra pessoa. Recarregue e tente novamente.'],
   [
     'CHAVE_IDEMPOTENCIA_REUTILIZADA',
-    'Esta ação já foi enviada com outros dados. Recarregue a página e tente novamente.',
+    'Esta ação já foi enviada com outros dados. Recarregue a lista e tente novamente.',
   ],
   ['NAO_AUTENTICADO', 'Sua sessão expirou. Entre novamente para continuar.'],
 ]);

@@ -109,14 +109,14 @@ export function ContaFormulario({
   const [cor, setCor] = useState<string | null>(
     conta && corContaValida(conta.cor) ? conta.cor : null);
   const [icone, setIcone] = useState<string | null>(
-    conta && iconeContaValido(conta.icone) ? conta.icone : null);
+    conta && iconeContaValido(conta.icone) ? conta.icone || null : null);
   const [tocados, setTocados] = useState<Record<string, boolean>>({});
   const [mensagem, setMensagem] = useState<string | null>(null);
 
   const cores = conta?.cor && corContaValida(conta.cor) && !categoryColors.includes(conta.cor)
     ? [...categoryColors, conta.cor] : categoryColors;
   const icones = icone && !ICONES.some(opcao => opcao.valor === icone)
-    ? [...ICONES, { valor: icone, rotulo: `Ícone atual (${icone})` }] : ICONES;
+    ? [...ICONES, { valor: icone, rotulo: `Atual (${icone})` }] : ICONES;
 
   function validarCampos(): Record<string, string> {
     const erros: Record<string, string> = {};
@@ -126,7 +126,10 @@ export function ContaFormulario({
       erros.nome = "Use ao menos uma letra ou número e não use caracteres invisíveis, de controle, '<' ou '>'.";
     }
     if (magnitude === null) erros.saldoInicialCentavos = 'Informe o saldo inicial.';
-    else if (!Number.isInteger(magnitude) || !Number.isSafeInteger(magnitude)) {
+    else if (!Number.isSafeInteger(magnitude)) {
+      erros.saldoInicialCentavos =
+        'Saldo acima do limite suportado pelo app. Informe um valor menor para continuar.';
+    } else if (!Number.isInteger(magnitude)) {
       erros.saldoInicialCentavos = 'Informe o valor em centavos inteiros.';
     }
     if (data === null) erros.dataSaldoInicial = 'Informe a data do saldo inicial.';
@@ -185,9 +188,14 @@ export function ContaFormulario({
       Aguarde {esperaSegundos} segundos antes de tentar novamente.
     </Label> : null}
 
-    <Input label="Nome da conta" value={nome} onChangeText={texto => { setNome(texto); limparErrosDoServidor(); }}
-      onBlur={() => tocar('nome')} maxLength={80} autoCapitalize="sentences"
-      error={erroDoCampo('nome')} placeholder="Conta corrente, carteira…" />
+    <View style={{ gap: 6 }}>
+      <Input label="Nome da conta" value={nome}
+        onChangeText={texto => { setNome(texto); limparErrosDoServidor(); }}
+        onBlur={() => tocar('nome')} maxLength={80} autoCapitalize="sentences"
+        placeholder="Conta corrente, carteira…" />
+      {erroDoCampo('nome') ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
+        style={{ color: colors.danger, fontSize: tokens.font.caption }}>{erroDoCampo('nome')}</Text> : null}
+    </View>
 
     <View accessibilityRole="radiogroup" accessibilityLabel="Tipo da conta" style={{ gap: 6 }}>
       <Label size="caption" weight="semibold" muted>Tipo da conta</Label>

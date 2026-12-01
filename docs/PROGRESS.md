@@ -35,6 +35,7 @@ _Última atualização: 2026-12-01_
 | Data | Decisão | Registro |
 |---|---|---|
 | 2026-12-01 | F1-T01-mobile: Contas em rota oculta (`href: null`) + hub no Planejar; lista única com `incluirArquivadas=true`; `Idempotency-Key` por envio (reuso por impressão do payload); sinal do saldo explícito; `PUT` sem `moeda` com `versao`; 409/404 encerram a edição e recarregam; 429 bloqueia pelo `Retry-After`; fallback da chave sem Web Crypto; 401 delega ao `expire` | `docs/auto/DECISOES-F1.md` (D1–D9), spec `F1-T01` §8 |
+| 2026-12-01 | F1-T01-mobile (correções da revisão): threat model atualizado (M4/M3 `Mitigado` só em Contas; M5/SM8 **Aceito RA8**); validação dos itens da API e rótulo de tipo sem protótipo; erro de `nome` anunciado; `Retry-After` também em ações; chave renovada em 422; mensagens genéricas; testes de 409/404 no POST, `errors[]` de cor/ícone, storage zero e duplo envio | `docs/auto/DECISOES-F1.md` (D10–D14), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-11-29 | F0-T09 mobile: assinatura da seção 8 no repo do app (`docs/financas/THREAT-MODEL-MOBILE.md`); nenhum item M1–M10 `Mitigado` — M1/M10 `Parcial` (401 em chamadas diretas e guarda de build); M2/M3 `Parcial`; SM1–SM14 e riscos RA1–RA7; web §8 continua pendente até o dono linkar/ratificar R14 | `docs/auto/DECISOES-F0.md` (D60–D70), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-11-29 | F0-T09 mobile (auditoria rodada 1): achado alto — a assinatura declarava M1/M10 `Mitigado` sem prova; corrigida para `Parcial`, com SM10–SM14/RA5–RA7 (401, backup do token, caches LGPD, R10, falha ao limpar); **código inalterado**, gaps com F1/3.4/LGPD | `docs/auto/DECISOES-F0.md` (D67–D70) |
 | 2026-11-29 | F0-T08 mobile: domínio em `src/domain/financas/`; campos controlados; sem `aria-invalid` no RN (alerta + borda); colar×digitar reconstruído no `onChangeText`; `ApiError.code/campos` em 4xx; gate/commit pendentes (shell negado) | `docs/auto/DECISOES-F0.md` (D42–D49) |
@@ -78,6 +79,13 @@ _Última atualização: 2026-12-01_
 - F1-T01-mobile: validação em aparelho físico pendente (teclado sobre o formulário, leitor de tela nos grupos de
   tipo/cor/ícone, switch de saldo negativo e confirmação de exclusão). Os testes cobrem comportamento, não o visual.
 - F1-T01-mobile: lista sem paginação e 429 por instância (detalhes em `docs/auto/DECISOES-F1.md`, pendências).
+- F1-T01-mobile (revisão): **RA8 — captura de tela/app switcher com saldo** foi **aceito** (M5/SM8) para não
+  adicionar dependência nativa; a alternativa (`expo-screen-capture`, blur no app switcher ou `FLAG_SECURE`) é
+  **decisão do dono**, com revisão em **F2** (módulo habilitado) e no checklist **F1-T10-mobile**.
+- F1-T01-mobile (revisão): ficaram com **F1-T10-mobile** o cache HTTP nativo em aparelho, o 401 nos
+  `AuthProvider`/`SettingsProvider`/`FocusProvider`, backup do token, falha ao limpar sessão, decisão do R14/pinning
+  e os gaps M8/M10; com **3.4** o parse do corpo de 5xx (SM2) e `normalizeServer`; com **LGPD** os caches locais
+  (SM12/RA2/RA6). Registrado no `THREAT-MODEL-MOBILE.md`.
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
@@ -107,11 +115,13 @@ _Última atualização: 2026-12-01_
 - F0-T09-mobile (auditoria): a primeira versão (`4c56f67`) foi corrigida sem tocar código. **M1/M10 não são
   `Mitigado`**; ver SM10 (401 em chamadas diretas), SM11 (backup do token), SM12 (caches LGPD), SM13 (R10),
   SM14 (falha ao limpar/logout offline) e RA5–RA7.
-- Residuais do app que o threat model mantém para a F1: `message` de 4xx em telas legadas sem `traduzirErroApi`
-  (SM1), corpo de 5xx ainda parseado em `request()` + limite de bytes (SM2), `code`/`campos` em 401/403/404 (SM3),
-  flag sem revalidação em sessão aberta (SM5), screenshot/app switcher (SM8), notificações/anexos (SM9),
-  401 em chamadas diretas (SM10), backup do token (SM11), caches LGPD (SM12), R10 (SM13) e falha ao limpar a sessão
-  (SM14). `normalizeServer` (SM6/RA3) sai na 3.4; o token da prévia Web (SM7/RA4) está fora do build de loja.
+- Residuais do app que o threat model reatribuiu na revisão da F1-T01-mobile: `message` de 4xx em telas legadas
+  sem `traduzirErroApi` (SM1, F1-T10-mobile), corpo de 5xx ainda parseado em `request()` + limite de bytes (SM2,
+  3.4), `code`/`campos` em 401/403/404 (SM3, F1-T10-mobile), flag sem revalidação em sessão aberta (SM5,
+  F1-T10-mobile), screenshot/app switcher (SM8 → **Aceito RA8**), notificações/anexos (SM9, F2), 401 em chamadas
+  diretas nos providers (SM10, F1-T10-mobile), backup do token (SM11, F1-T10-mobile), caches LGPD (SM12, LGPD),
+  R10 (SM13, F1-T10) e falha ao limpar a sessão (SM14, F1-T10-mobile). `normalizeServer` (SM6/RA3) sai na 3.4; o
+  token da prévia Web (SM7/RA4) está fora do build de loja.
 - F1-T01-mobile: entregue em `src/types/financas.ts`, `src/domain/financas/{contas,idempotencia}.ts`,
   `src/features/financas/{ContasScreen,ContaFormulario,PlanejarScreen}.tsx`, `app/(main)/financas/contas.tsx`,
   serviço em `src/services/financas.ts`, `retryAfterSegundos` em `ApiError` (`src/services/api.ts`) e
@@ -119,4 +129,8 @@ _Última atualização: 2026-12-01_
   `_layout.tsx` (as cinco abas continuam iguais) e o Planejar virou hub. Testes novos em
   `tests/{contas,contas-dominio,financas-contas-servico}.test.*` e cenários de rota/aba em
   `tests/financas.test.tsx`; nenhum teste existente foi enfraquecido. Gate `npm run verify` full (typecheck,
-  lint, Jest e export) verde em 2026-12-01; suíte em **24 arquivos / 214 testes**.
+  lint, Jest e export) verde em 2026-12-01; suíte em **24 arquivos / 222 testes**.
+- F1-T01-mobile (rodada 1 de revisão): `THREAT-MODEL-MOBILE.md` atualizado (M4/M3 `Mitigado` só em Contas;
+  M5/SM8 `Aceito (RA8)`; SM1/SM10 e itens não feitos reatribuídos), validação dos itens da API, rótulo
+  "Saldo inicial", erro de `nome` anunciado, `Retry-After` em ações, mensagens genéricas e testes de
+  409/404 no POST, `errors[]` de cor/ícone, `incluirArquivadas=true`, storage zero e duplo envio. Decisões D10–D14.

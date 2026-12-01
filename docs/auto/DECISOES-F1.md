@@ -109,6 +109,72 @@
 - **Motivo:** mesmo fallback documentado do D44 do web (`espacos.moeda_padrao` só aceita `BRL` até
   a F4-T03). Gatilho para revisitar: primeira moeda diferente de BRL / F4-T03.
 
+## Correções da revisão/auditoria da F1-T01-mobile (rodada 1, 2026-12-01)
+
+### D10 — Screenshot/app switcher: risco aceito (RA8), sem dependência nova
+- **Contexto:** a primeira tela financeira com saldo (Contas) torna M5/SM8 acionável; o documento do threat model
+  dizia que a decisão era desta tarefa. A proteção nativa (`expo-screen-capture`/`FLAG_SECURE`/blur) exige
+  dependência nova e teste em aparelho.
+- **Opções:** (a) instalar `expo-screen-capture` e proteger a tela; (b) aceitar o risco e registrar; (c) não mostrar
+  saldo (não atende o contrato).
+- **Escolha:** (b). Risco **RA8** (`docs/financas/THREAT-MODEL-MOBILE.md` §4), severidade média, com mitigações
+  existentes (dado só em memória, sem storage financeiro, sessão autenticada, sem valor em notificação) e
+  **revisar em F2** (módulo habilitado) + checklist F1-T10-mobile. A alternativa (a) fica explicitamente listada
+  como decisão do dono e pendência no `docs/PROGRESS.md`.
+- **Motivo:** não adicionar dependência é critério de escalonamento do modo autônomo; (a) mudaria o binário e exigiria
+  build/teste em aparelho, fora do escopo da correção. O risco é limitado a captura do próprio aparelho desbloqueado.
+
+### D11 — Assinatura do threat model atualizada sem promoções sem prova
+- **Contexto:** o artefato assinado na F0 (§7) manda atualizar na primeira escrita financeira; ele ainda dizia que não
+  havia escrita/`Idempotency-Key`, tela com saldo, rota financeira ou 401 fora de `Api.call`/`ModuloProvider`.
+- **Escolha:** atualizar M1/M2/M3/M4/M5, SM1/SM8/SM10 e reatribuir os itens não feitos. **M4** e **M3** foram
+  promovidos a `Mitigado` **somente para Contas**, com arquivo/teste na linha; **M1** continua `Parcial` (providers
+  fora da tela); **M5/SM8** viram `Aceito (RA8)`.
+- **Reatribuições explícitas:** cache HTTP nativo e SM10/SM11/SM14 → **F1-T10-mobile**; SM2 → **3.4** (núcleo do
+  transporte); SM12/RA2/RA6 e caches locais → **LGPD (com F1-T10-mobile)**; M8/R14/RA1 → decisão/checklist
+  **F1-T10-mobile**; SM3/SM5 → **F1-T10-mobile**.
+- **Motivo:** o documento é evidência de segurança; não promover M1 (o 401 ainda falha em
+  `AuthProvider`/`SettingsProvider`/`FocusProvider`) nem esconder o que não foi feito. A promoção de M3/M4 tem
+  teste e escopo declarado; as próximas telas financeiras repetem o padrão.
+
+### D12 — Validação da resposta e rótulo de tipo sem protótipo
+- **Contexto:** o `id` devolvido pela API é interpolado nas URLs de `PUT`/`DELETE`/`arquivar` e o `tipo` indexava
+  `ROTULOS_TIPO`; uma resposta truncada/corrompida poderia montar uma URL estranha, quebrar a renderização ou cair
+  em `Object.prototype` (`toString`).
+- **Escolha:** `lerContas` valida cada item (`id` inteiro seguro e > 0, `tipo` do contrato, `nome` string, centavos
+  inteiros seguros, data de calendário, `moeda`, `cor`/`icone`, `arquivada`, `versao`) e **falha a lista inteira**
+  com a mensagem genérica + "Tentar novamente"; a tela troca o lookup por `hasOwnProperty` (`rotuloDoTipo`).
+- **Motivo:** descartar um item em silêncio esconderia uma conta do usuário; falhar com retry é honesto e mantém a
+  autoridade do servidor. O lookup próprio remove a possibilidade de `tipo` desconhecido herdar propriedade do
+  protótipo. Coberto por `tests/financas-contas-servico.test.ts` (itens inválidos) e pelos testes da tela.
+
+### D13 — Erros anunciados e `Retry-After` fora do formulário
+- **Contexto:** o erro de `nome` vinha do `Input` compartilhado sem `accessibilityRole="alert"`; o aviso de espera do
+  429 só existia dentro do formulário, mas arquivar/desarquivar/excluir também podem receber 429 com o formulário
+  fechado.
+- **Escolha:** renderizar o erro de `nome` fora do `Input` com `accessibilityRole="alert"` +
+  `accessibilityLiveRegion="polite"` (sem tocar no `Input` de Tarefas; não há ref encaminhada para focar sem alterar
+  o componente compartilhado); mostrar "Aguarde N segundos…" na tela sempre que `esperaSegundos` estiver ativo, e
+  dentro do formulário quando ele estiver aberto (sem duplicar). O `Retry-After` continua vindo do servidor.
+- **Motivo:** fecha a lacuna de acessibilidade e cumpre o D6 para ações; o foco automático fica pendente de uma
+  ref no `Input` compartilhado, que não foi alterado por instrução explícita.
+
+### D14 — Ajustes de mensagem, idempotência e robustez da tela
+- **Contexto:** achados baixos da revisão.
+- **Escolha:**
+  - `problemaDe` não repassa `Error.message` cru: rede usa `traduzirErroDeTransporte({status: 0})` e o resto cai no
+    genérico "Não foi possível concluir a ação. Tente novamente.".
+  - `CHAVE_IDEMPOTENCIA_REUTILIZADA` passa a dizer "Recarregue a lista e tente novamente." (o app não tem "página").
+  - `montado.current = true` no efeito de montagem (StrictMode-safe) e trava síncrona `enviando` em `salvar`.
+  - `icone: ""` da API vira "Sem ícone" (`conta.icone || null`); saldo acima de `Number.MAX_SAFE_INTEGER` mostra
+    "Saldo acima do limite suportado pelo app…" e mantém o envio bloqueado.
+  - Testes novos: POST 409/404 preservando formulário/preenchimento/chave, `errors[]` de `cor`/`icone`, URL com
+    `incluirArquivadas=true`, teste negativo de `AsyncStorage`/`SecureStore`, duplo envio no mesmo frame e
+    `Retry-After` em ação.
+- **Motivo:** são correções de baixo risco que não mudam o contrato da API nem o comportamento de Tarefas; cada uma
+  tem teste ou é coberta por um teste existente da tela. O saldo inseguro continua fora da lista (D12), mas o
+  formulário mantém a defesa em profundidade e a mensagem correta caso receba o valor por outro caminho.
+
 ## Pendências registradas na F1-T01-mobile
 
 - **Validação em aparelho físico (dono):** conferir teclado sobre o formulário, leitor de tela nos

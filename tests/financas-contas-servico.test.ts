@@ -67,6 +67,35 @@ describe('listarContas', () => {
     expect(() => lerContas(null)).toThrow('Resposta inesperada do servidor.');
   });
 
+  it('valida cada item lido da API (id, tipo, nome, centavos e data)', () => {
+    expect(lerContas([conta])).toEqual([conta]);
+    const invalidos: unknown[] = [
+      null,
+      'conta',
+      [],
+      { ...conta, id: 0 },
+      { ...conta, id: -1 },
+      { ...conta, id: 1.5 },
+      { ...conta, id: '42' },
+      { ...conta, tipo: 'BANCO' },
+      { ...conta, tipo: 'toString' },
+      { ...conta, nome: 42 },
+      { ...conta, saldoInicialCentavos: 12.5 },
+      { ...conta, saldoInicialCentavos: '1234' },
+      { ...conta, saldoInicialCentavos: Number.MAX_SAFE_INTEGER + 1 },
+      { ...conta, dataSaldoInicial: '2026-02-30' },
+      { ...conta, dataSaldoInicial: '01/11/2026' },
+      { ...conta, moeda: null },
+      { ...conta, cor: 123 },
+      { ...conta, icone: 123 },
+      { ...conta, arquivada: 'false' },
+      { ...conta, versao: '3' },
+    ];
+    for (const invalido of invalidos) {
+      expect(() => lerContas([conta, invalido])).toThrow('Resposta inesperada do servidor.');
+    }
+  });
+
   it('propaga 409 com o código do Problem Details e 429 com Retry-After', async () => {
     fetchMock.mockResolvedValueOnce({
       ok: false,

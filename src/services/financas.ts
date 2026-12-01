@@ -1,4 +1,6 @@
 import { request } from './api';
+import { dataApiValida } from '../domain/financas/data';
+import { tipoContaValido } from '../domain/financas/contas';
 import {
   ContaFinanceira,
   ContaFinanceiraAtualizacao,
@@ -33,14 +35,39 @@ export function modulos(server: string, token: string): Promise<ModulosResposta>
 const CONTAS = '/financas/contas';
 
 /**
- * Confere o shape mínimo de `GET /api/financas/contas` antes de a resposta virar lista na tela.
+ * Confere o item de conta antes de a resposta virar lista na tela.
  *
- * O TypeScript não protege em runtime: uma resposta nula/objeto faria a tela lançar ao filtrar e ficar
- * presa em "Carregando". Corpo fora do contrato vira erro com "Tentar novamente".
+ * O `id` é interpolado nas URLs de escrita e o `tipo` indexa rótulos; um campo com tipo errado poderia
+ * montar uma URL estranha ou quebrar a linha. Só o que a tela lê é validado: `id` seguro e positivo,
+ * `tipo` do contrato, `nome` string, centavos inteiros seguros, data de calendário e os campos de
+ * exibição (`moeda`, `arquivada`, `versao`). O servidor continua sendo a autoridade do conteúdo.
+ */
+function contaValida(item: unknown): item is ContaFinanceira {
+  if (typeof item !== 'object' || item === null) return false;
+  const conta = item as Partial<ContaFinanceira>;
+  return typeof conta.id === 'number' && Number.isSafeInteger(conta.id) && conta.id > 0
+    && typeof conta.nome === 'string'
+    && tipoContaValido(conta.tipo)
+    && typeof conta.saldoInicialCentavos === 'number'
+    && Number.isSafeInteger(conta.saldoInicialCentavos)
+    && dataApiValida(conta.dataSaldoInicial)
+    && typeof conta.moeda === 'string'
+    && (conta.cor === null || typeof conta.cor === 'string')
+    && (conta.icone === null || typeof conta.icone === 'string')
+    && typeof conta.arquivada === 'boolean'
+    && typeof conta.versao === 'number' && Number.isSafeInteger(conta.versao);
+}
+
+/**
+ * Lê o corpo de `GET /api/financas/contas` e recusa a lista inteira se algum item estiver fora do
+ * contrato (mensagem genérica + "Tentar novamente" na tela, em vez de esconder a conta ou quebrar a
+ * renderização).
  */
 export function lerContas(body: unknown): ContaFinanceira[] {
   if (!Array.isArray(body)) throw new Error('Resposta inesperada do servidor.');
-  return body as ContaFinanceira[];
+  const contas = body.filter(contaValida);
+  if (contas.length !== body.length) throw new Error('Resposta inesperada do servidor.');
+  return contas;
 }
 
 /**
