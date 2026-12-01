@@ -1,36 +1,40 @@
 # Progresso — Organiza Aí Mobile
 
-_Última atualização: 2026-11-29_
+_Última atualização: 2026-12-01_
 
 > Modelo: `dev-standards/00-bootstrap/progress-template.md`. Lido no início de toda sessão e atualizado no fim
 > (`/wrap-up`). Backlog: `../organiza-ai-web/docs/financas/ROADMAP-4.0.md`.
 
 ## Estado atual
-- Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile, F0-T08-mobile e
-  F0-T09-mobile concluídas** (seletor/casca com flag e preferência local; dinheiro em centavos, data sem fuso,
-  Problem Details e os campos `CampoDinheiro`/`CampoData`; assinatura da seção 8 em
-  `docs/financas/THREAT-MODEL-MOBILE.md`, **revisada após a auditoria da rodada 1**). Falta fechar a F0 no web
-  (linkar a assinatura no §8) e abrir o PR.
+- Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile, F0-T08-mobile,
+  F0-T09-mobile e F1-T01-mobile concluídas** (seletor/casca com flag e preferência local; dinheiro em
+  centavos, data sem fuso, Problem Details e os campos `CampoDinheiro`/`CampoData`; **tela de Contas
+  financeiras** com lista ativas/arquivadas, criação idempotente, edição com `versao`,
+  arquivar/desarquivar/excluir e 409/404/429/401 tratados). Falta fechar a F0 no web (linkar a
+  assinatura no §8) e abrir o PR.
 - Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
-  módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho.
-- Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; telas
-  financeiras reais (Fase 1).
+  módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho; Finanças >
+  Planejar abre a tela de Contas (rota oculta, sem aba nova).
+- Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; demais telas
+  financeiras (lançamentos, categorias, resumo real).
 
 ## Em andamento
 - [ ] Fechar a F0 no `organiza-ai-web`: linkar `docs/financas/THREAT-MODEL-MOBILE.md` na seção 8 do
   `docs/financas/THREAT-MODEL.md` e marcar a F0-T09 no roadmap (o orquestrador atualiza sem commit; o dono commita
   o web; o executor não edita o web).
+- [ ] F1-T02-mobile (categorias) — só depois da spec/parte `-api` e da decisão do hub do Planejar.
 
 ## Próximas tarefas
 1. Fechar a F0 no web (assinatura mobile linkada no §8) e abrir o PR da `fase/F0`.
 2. Acompanhar a primeira execução do `CI Mobile` (secret `DEV_STANDARDS_TOKEN` já criado).
 3. Publicar o 3.3.1 nas lojas (pré-requisito).
 4. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência do dono**, fora do escopo das sub-tarefas da F0.
-5. Telas financeiras reais (Fase 1), consumindo `formatarCentavos`/`lerCentavos`/`traduzirErroApi` e os campos.
+5. F1-T02-mobile (categorias) e F1-T03-mobile (lançamentos) consumindo os contratos do web.
 
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T01-mobile: Contas em rota oculta (`href: null`) + hub no Planejar; lista única com `incluirArquivadas=true`; `Idempotency-Key` por envio (reuso por impressão do payload); sinal do saldo explícito; `PUT` sem `moeda` com `versao`; 409/404 encerram a edição e recarregam; 429 bloqueia pelo `Retry-After`; fallback da chave sem Web Crypto; 401 delega ao `expire` | `docs/auto/DECISOES-F1.md` (D1–D9), spec `F1-T01` §8 |
 | 2026-11-29 | F0-T09 mobile: assinatura da seção 8 no repo do app (`docs/financas/THREAT-MODEL-MOBILE.md`); nenhum item M1–M10 `Mitigado` — M1/M10 `Parcial` (401 em chamadas diretas e guarda de build); M2/M3 `Parcial`; SM1–SM14 e riscos RA1–RA7; web §8 continua pendente até o dono linkar/ratificar R14 | `docs/auto/DECISOES-F0.md` (D60–D70), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-11-29 | F0-T09 mobile (auditoria rodada 1): achado alto — a assinatura declarava M1/M10 `Mitigado` sem prova; corrigida para `Parcial`, com SM10–SM14/RA5–RA7 (401, backup do token, caches LGPD, R10, falha ao limpar); **código inalterado**, gaps com F1/3.4/LGPD | `docs/auto/DECISOES-F0.md` (D67–D70) |
 | 2026-11-29 | F0-T08 mobile: domínio em `src/domain/financas/`; campos controlados; sem `aria-invalid` no RN (alerta + borda); colar×digitar reconstruído no `onChangeText`; `ApiError.code/campos` em 4xx; gate/commit pendentes (shell negado) | `docs/auto/DECISOES-F0.md` (D42–D49) |
@@ -65,6 +69,15 @@ _Última atualização: 2026-11-29_
   chamadas diretas, `/financas` sem sessão, URL sem `usuarioId`, cache HTTP, backup do token, limpeza LGPD, falha ao
   limpar), **3.4** (guarda `!IS_PRODUCTION_API`, `normalizeServer`) e **LGPD** (caches locais). O dono deve
   ratificar/atualizar a linha R14 do web ao linkar a assinatura.
+- F1-T01-mobile (2026-12-01): a tela de Contas cobre o 401 em chamadas diretas (chama `expire`, fecha o formulário
+  e descarta a chave), não usa `usuarioId` e não persiste dado financeiro. Continuam abertos: `/financas` sem
+  sessão (guard do layout só olha a flag), cache HTTP do `fetch`, backup do token, limpeza LGPD e falha ao
+  limpar a sessão (F1/threat model, fora do escopo desta tarefa).
+- F1-T01-mobile: a chave de idempotência no Hermes não tem Web Crypto; o fallback usa tempo + contador +
+  `Math.random` (D7). Trocar por uma fonte criptográfica exige dependência nova — decisão do dono.
+- F1-T01-mobile: validação em aparelho físico pendente (teclado sobre o formulário, leitor de tela nos grupos de
+  tipo/cor/ícone, switch de saldo negativo e confirmação de exclusão). Os testes cobrem comportamento, não o visual.
+- F1-T01-mobile: lista sem paginação e 429 por instância (detalhes em `docs/auto/DECISOES-F1.md`, pendências).
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
@@ -99,3 +112,11 @@ _Última atualização: 2026-11-29_
   flag sem revalidação em sessão aberta (SM5), screenshot/app switcher (SM8), notificações/anexos (SM9),
   401 em chamadas diretas (SM10), backup do token (SM11), caches LGPD (SM12), R10 (SM13) e falha ao limpar a sessão
   (SM14). `normalizeServer` (SM6/RA3) sai na 3.4; o token da prévia Web (SM7/RA4) está fora do build de loja.
+- F1-T01-mobile: entregue em `src/types/financas.ts`, `src/domain/financas/{contas,idempotencia}.ts`,
+  `src/features/financas/{ContasScreen,ContaFormulario,PlanejarScreen}.tsx`, `app/(main)/financas/contas.tsx`,
+  serviço em `src/services/financas.ts`, `retryAfterSegundos` em `ApiError` (`src/services/api.ts`) e
+  `dataHojeApi`/`traduzirErroDeTransporte` no domínio. A rota `contas` é registrada com `href: null` no
+  `_layout.tsx` (as cinco abas continuam iguais) e o Planejar virou hub. Testes novos em
+  `tests/{contas,contas-dominio,financas-contas-servico}.test.*` e cenários de rota/aba em
+  `tests/financas.test.tsx`; nenhum teste existente foi enfraquecido. Gate `npm run verify` full (typecheck,
+  lint, Jest e export) verde em 2026-12-01; suíte em **24 arquivos / 214 testes**.

@@ -1,0 +1,369 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import {
+  Button, Confirm, EmptyState, ErrorState, IconButton, Label, LoadingSkeleton, PremiumCard, Row, Screen,
+  SectionHeader,
+} from '../../components/ui';
+import { useAuth } from '../../state/AuthProvider';
+import { ApiError } from '../../services/api';
+import {
+  arquivar, atualizarConta, criarConta, desarquivar, excluirConta, listarContas,
+} from '../../services/financas';
+import { ContaFinanceira, ContaFinanceiraCriacao, ROTULOS_TIPO } from '../../types/financas';
+import { formatarDataApi } from '../../domain/financas/data';
+import { corContaValida } from '../../domain/financas/contas';
+import { formatarCentavos, normalizarMoeda } from '../../domain/financas/dinheiro';
+import { chaveIdempotencia } from '../../domain/financas/idempotencia';
+import { ErroDeFormulario, traduzirErroDeTransporte } from '../../domain/financas/problema-api';
+import { tokens, useTheme } from '../../theme/ThemeProvider';
+import { ContaFormulario } from './ContaFormulario';
+import { ModuloSeletor } from './ModuloSeletor';
+
+/** Converte o erro do transporte no que o formulário exibe; `detail`/corpo cru nunca são lidos. */
+function problemaDe(erro: unknown): ErroDeFormulario {
+  if (erro instanceof ApiError) return traduzirErroDeTransporte(erro);
+  return {
+    mensagem: erro instanceof Error && erro.message
+      ? erro.message : 'Não foi possível concluir a ação. Tente novamente.',
+    campos: {},
+  };
+}
+
+function statusDe(erro: unknown): number {
+  return erro instanceof ApiError ? erro.status : 0;
+}
+
+/** Formata centavos + moeda do servidor; valor não seguro (só alcançável por API) vira `—`. */
+function saldoFormatado(conta: ContaFinanceira): string {
+  try {
+    return formatarCentavos(conta.saldoInicialCentavos, normalizarMoeda(conta.moeda));
+  } catch {
+    return '—';
+  }
+}
+
+function dataFormatada(conta: ContaFinanceira): string {
+  return formatarDataApi(conta.dataSaldoInicial) ?? String(conta.dataSaldoInicial ?? '—');
+}
+
+function LinhaConta({ conta, bloqueado, onEditar, onArquivar, onDesarquivar, onExcluir }: {
+  conta: ContaFinanceira;
+  bloqueado: boolean;
+  onEditar: (conta: ContaFinanceira) => void;
+  onArquivar: (conta: ContaFinanceira) => void;
+  onDesarquivar: (conta: ContaFinanceira) => void;
+  onExcluir: (conta: ContaFinanceira) => void;
+}) {
+  const { colors } = useTheme();
+  const cor = conta.cor && corContaValida(conta.cor) ? conta.cor : null;
+  const nome = String(conta.nome);
+  return <PremiumCard style={{ gap: tokens.space.sm }}>
+    <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+      <Row style={{ flexWrap: 'nowrap', flex: 1 }}>
+        <View style={{ width: 12, height: 12, borderRadius: 6, marginTop: 5,
+          backgroundColor: cor ?? colors.border }} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Label size="subtitle" weight="bold" numberOfLines={1}>{nome}</Label>
+          <Label muted size="micro">
+            {ROTULOS_TIPO[conta.tipo] ?? String(conta.tipo)} · {dataFormatada(conta)}
+          </Label>
+        </View>
+      </Row>
+      <Label weight="bold" style={{ fontVariant: ['tabular-nums'] }}>{saldoFormatado(conta)}</Label>
+    </Row>
+    <Row>
+      {conta.arquivada ? null : <IconButton icon="edit-2" label={`Editar conta ${nome}`}
+        disabled={bloqueado} onPress={() => onEditar(conta)} />}
+      {conta.arquivada
+        ? <IconButton icon="rotate-ccw" label={`Desarquivar conta ${nome}`}
+          disabled={bloqueado} onPress={() => onDesarquivar(conta)} />
+        : <IconButton icon="archive" label={`Arquivar conta ${nome}`}
+          disabled={bloqueado} onPress={() => onArquivar(conta)} />}
+      <IconButton icon="trash-2" tone="danger" label={`Excluir conta ${nome}`}
+        disabled={bloqueado} onPress={() => onExcluir(conta)} />
+    </Row>
+  </PremiumCard>;
+}
+
+/**
+ * Contas financeiras no app (F1-T01-mobile, contrato §8): lista ativas/arquivadas, cria com
+ * `Idempotency-Key` por envio, edita com a `versao` lida, arquiva/desarquiva e exclui.
+ *
+ * Nenhum cálculo financeiro acontece aqui (RN-010 é do servidor): só formatação de centavos + moeda e
+ * data `dd/mm/aaaa`. A rota fica oculta na barra de abas (ADR-0003: as cinco abas são fixas) e é
+ * alcançada pelo hub da aba Planejar.
+ */
+export default function ContasScreen() {
+  const { session, expire } = useAuth();
+  const { colors } = useTheme();
+  const router = useRouter();
+
+  const server = session?.server;
+  const token = session?.token;
+
+  const [contas, setContas] = useState<ContaFinanceira[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erroCarga, setErroCarga] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [errosCampo, setErrosCampo] = useState<Record<string, string>>({});
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [formAberto, setFormAberto] = useState(false);
+  const [formChave, setFormChave] = useState(0);
+  const [editando, setEditando] = useState<ContaFinanceira | null>(null);
+  const [confirmando, setConfirmando] = useState<ContaFinanceira | null>(null);
+  const [esperaSegundos, setEsperaSegundos] = useState<number | null>(null);
+
+  const geracao = useRef(0);
+  const montado = useRef(true);
+  const timerEspera = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Chave pendente do envio: reusa na retentativa do mesmo payload e renova ao mudar os dados (D29). */
+  const chavePendente = useRef<{ chave: string; impressao: string } | null>(null);
+
+  useEffect(() => () => {
+    montado.current = false;
+    if (timerEspera.current) clearTimeout(timerEspera.current);
+  }, []);
+
+  const carregar = useCallback(async (preservarMensagem = false) => {
+    if (!server || !token) { setCarregando(false); return; }
+    const atual = ++geracao.current;
+    setCarregando(true);
+    if (!preservarMensagem) { setErro(null); setErroCarga(null); }
+    try {
+      const lista = await listarContas(server, token, true);
+      if (atual !== geracao.current || !montado.current) return;
+      setContas(lista);
+      setErroCarga(null);
+    } catch (e) {
+      if (atual !== geracao.current || !montado.current) return;
+      setErroCarga(problemaDe(e).mensagem);
+      if (statusDe(e) === 401) expire(token);
+    } finally {
+      if (atual === geracao.current && montado.current) setCarregando(false);
+    }
+  }, [server, token, expire]);
+
+  useEffect(() => {
+    setContas([]);
+    setFormAberto(false);
+    setEditando(null);
+    setErro(null);
+    setErroCarga(null);
+    setFeedback(null);
+    void carregar();
+  }, [carregar]);
+
+  const acoesBloqueadas = salvando || ocupado || carregando || esperaSegundos !== null;
+
+  function limparMensagens() {
+    setErro(null);
+    setErrosCampo({});
+    setFeedback(null);
+  }
+
+  function abrirNova() {
+    if (acoesBloqueadas) return;
+    limparMensagens();
+    setEditando(null);
+    setFormAberto(true);
+    setFormChave(chave => chave + 1);
+  }
+
+  function abrirEdicao(conta: ContaFinanceira) {
+    if (acoesBloqueadas || conta.arquivada) return;
+    limparMensagens();
+    setEditando(conta);
+    setFormAberto(true);
+    setFormChave(chave => chave + 1);
+  }
+
+  function fecharFormulario() {
+    setEditando(null);
+    setFormAberto(false);
+    setFormChave(chave => chave + 1);
+  }
+
+  function chaveDoEnvio(dados: ContaFinanceiraCriacao): string {
+    const impressao = JSON.stringify(dados);
+    const atual = chavePendente.current;
+    if (!atual || atual.impressao !== impressao) {
+      chavePendente.current = { chave: chaveIdempotencia(), impressao };
+    }
+    const pendente = chavePendente.current;
+    return pendente ? pendente.chave : '';
+  }
+
+  function iniciarEspera(segundos: number) {
+    if (timerEspera.current) clearTimeout(timerEspera.current);
+    setEsperaSegundos(segundos);
+    timerEspera.current = setTimeout(() => {
+      timerEspera.current = null;
+      if (montado.current) setEsperaSegundos(null);
+    }, segundos * 1000);
+  }
+
+  function removerEdicaoSeFor(contaId: number) {
+    if (editando?.id !== contaId) return;
+    setEditando(null);
+    setFormAberto(false);
+    setFormChave(chave => chave + 1);
+  }
+
+  function tratarErroDeEscrita(e: unknown, ehEdicao: boolean) {
+    const problema = problemaDe(e);
+    const status = statusDe(e);
+
+    // 401: a sessão já caiu; não deixa dado financeiro digitado nem a chave presa em memória.
+    // O fluxo de sessão existente (`expire`) é quem remove a sessão e leva ao login.
+    if (status === 401) {
+      chavePendente.current = null;
+      fecharFormulario();
+      if (token) expire(token);
+    }
+
+    // Versão vencida, conta arquivada ou excluída em outra sessão: a edição não continua com estado
+    // velho (D32); recarrega a lista e encerra o formulário. Na criação (POST) o formulário e a chave
+    // são preservados para a retentativa (D38).
+    if (ehEdicao && (status === 409 || status === 404)) {
+      fecharFormulario();
+      void carregar(true);
+    }
+
+    if (status === 429 && e instanceof ApiError && e.retryAfterSegundos !== null) {
+      iniciarEspera(e.retryAfterSegundos);
+    }
+
+    // 422 de chave já usada com outro conteúdo: a chave pendente não serve para a retentativa. Renova na
+    // próxima tentativa (a de 5xx/rede/429 é preservada de propósito, D3).
+    if (e instanceof ApiError && e.code === 'CHAVE_IDEMPOTENCIA_REUTILIZADA') {
+      chavePendente.current = null;
+    }
+
+    // Gravado depois do reset/recarga para a mensagem da escrita não ser sobrescrita por erro de carga.
+    setErro(problema.mensagem);
+    setErrosCampo(problema.campos);
+  }
+
+  function tratarErroDeAcao(e: unknown, contaId: number) {
+    const problema = problemaDe(e);
+    const status = statusDe(e);
+    setConfirmando(null);
+
+    if (status === 401) {
+      fecharFormulario();
+      if (token) expire(token);
+    }
+    if (status === 409 || status === 404) {
+      removerEdicaoSeFor(contaId);
+      void carregar(true);
+    }
+    if (status === 429 && e instanceof ApiError && e.retryAfterSegundos !== null) {
+      iniciarEspera(e.retryAfterSegundos);
+    }
+    setErro(problema.mensagem);
+  }
+
+  async function salvar(dados: ContaFinanceiraCriacao) {
+    if (!server || !token || acoesBloqueadas) return;
+    limparMensagens();
+    setSalvando(true);
+    const edicao = editando;
+    try {
+      if (edicao) {
+        await atualizarConta(server, token, edicao.id, { ...dados, versao: edicao.versao });
+        setFeedback('Conta atualizada.');
+      } else {
+        await criarConta(server, token, dados, chaveDoEnvio(dados));
+        setFeedback('Conta criada.');
+      }
+      chavePendente.current = null;
+      fecharFormulario();
+      await carregar();
+    } catch (e) {
+      tratarErroDeEscrita(e, !!edicao);
+    } finally {
+      if (montado.current) setSalvando(false);
+    }
+  }
+
+  async function executarAcao(conta: ContaFinanceira, mensagem: string,
+    acao: (server: string, token: string, id: number) => Promise<unknown>) {
+    if (!server || !token || acoesBloqueadas) return;
+    limparMensagens();
+    setOcupado(true);
+    try {
+      await acao(server, token, conta.id);
+      setFeedback(mensagem);
+      removerEdicaoSeFor(conta.id);
+      await carregar(true);
+    } catch (e) {
+      tratarErroDeAcao(e, conta.id);
+    } finally {
+      if (montado.current) setOcupado(false);
+    }
+  }
+
+  if (!session) return null;
+
+  const ativas = contas.filter(conta => !conta.arquivada);
+  const arquivadas = contas.filter(conta => conta.arquivada);
+  const moeda = normalizarMoeda(editando?.moeda ?? contas[0]?.moeda ?? 'BRL');
+
+  return <Screen title="Contas" eyebrow="FINANÇAS" subtitle="Onde o seu dinheiro fica."
+    headerExtra={<ModuloSeletor />}
+    onBack={() => (router.canGoBack() ? router.back() : router.replace('/financas/planejar'))}
+    refreshing={carregando && contas.length > 0}
+    onRefresh={() => { void carregar(); }}
+    action={<Button title="Nova" icon="plus" compact disabled={acoesBloqueadas} onPress={abrirNova} />}>
+    {feedback ? <Text accessibilityLiveRegion="polite"
+      style={{ color: colors.success, fontSize: tokens.font.caption }}>{feedback}</Text> : null}
+    {!formAberto ? <ErrorState message={erro} /> : null}
+
+    {formAberto ? <ContaFormulario key={formChave} conta={editando} moeda={moeda} salvando={salvando}
+      bloqueado={acoesBloqueadas && !salvando} esperaSegundos={esperaSegundos}
+      erroGeral={erro} errosCampo={errosCampo}
+      onSalvar={dados => { void salvar(dados); }}
+      onCancelar={fecharFormulario}
+      onEditar={limparMensagens} /> : null}
+
+    {erroCarga ? <ErrorState message={erroCarga} retry={() => { void carregar(); }} /> : null}
+
+    {carregando && contas.length === 0 ? <LoadingSkeleton rows={4} label="Carregando contas" /> : null}
+    {!carregando && contas.length === 0 && !erroCarga && !formAberto ? <EmptyState
+      title="Sua primeira conta começa aqui"
+      detail="Cadastre onde o seu dinheiro fica para começar a organizar as finanças."
+      icon="credit-card"
+      action={<Button title="Criar conta" icon="plus" variant="soft" compact onPress={abrirNova} />} /> : null}
+
+    {ativas.length > 0 ? <>
+      <SectionHeader title="Ativas"
+        subtitle={`${ativas.length} ${ativas.length === 1 ? 'conta ativa' : 'contas ativas'}`} />
+      {ativas.map(conta => <LinhaConta key={conta.id} conta={conta} bloqueado={acoesBloqueadas}
+        onEditar={abrirEdicao} onArquivar={alvo => { void executarAcao(alvo, 'Conta arquivada.', arquivar); }}
+        onDesarquivar={alvo => { void executarAcao(alvo, 'Conta desarquivada.', desarquivar); }}
+        onExcluir={alvo => { if (!acoesBloqueadas) setConfirmando(alvo); }} />)}
+    </> : null}
+
+    {arquivadas.length > 0 ? <>
+      <SectionHeader title="Arquivadas" subtitle="Mantêm o histórico e podem ser desarquivadas." />
+      {arquivadas.map(conta => <LinhaConta key={conta.id} conta={conta} bloqueado={acoesBloqueadas}
+        onEditar={abrirEdicao} onArquivar={alvo => { void executarAcao(alvo, 'Conta arquivada.', arquivar); }}
+        onDesarquivar={alvo => { void executarAcao(alvo, 'Conta desarquivada.', desarquivar); }}
+        onExcluir={alvo => { if (!acoesBloqueadas) setConfirmando(alvo); }} />)}
+    </> : null}
+
+    <Confirm visible={!!confirmando} title="Excluir conta?" confirmLabel="Excluir conta" busy={ocupado}
+      message={confirmando
+        ? `“${confirmando.nome}” será excluída definitivamente. Esta ação não pode ser desfeita.` : ''}
+      onCancel={() => setConfirmando(null)}
+      onConfirm={() => {
+        const alvo = confirmando;
+        if (!alvo) return;
+        setConfirmando(null);
+        void executarAcao(alvo, 'Conta excluída.', excluirConta);
+      }} />
+  </Screen>;
+}

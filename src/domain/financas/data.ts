@@ -57,6 +57,19 @@ export function lerDataApi(texto: string | null | undefined): string | null {
   return `${encontrado[3]}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
 }
 
+/**
+ * Data de hoje (`AAAA-MM-DD`) no calendário do aparelho, para o valor padrão do formulário.
+ *
+ * `Date` é usado só para ler ano/mês/dia locais — nunca `new Date("AAAA-MM-DD")`, que deslocaria o
+ * dia em fuso negativo. Recebe `agora` para o teste ser determinístico.
+ */
+export function dataHojeApi(agora: Date = new Date()): string {
+  const ano = String(agora.getFullYear()).padStart(4, '0');
+  const mes = String(agora.getMonth() + 1).padStart(2, '0');
+  const dia = String(agora.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
+}
+
 /** Aplica a máscara `dd/mm/aaaa` sobre os dígitos informados (máximo 8), preservando o parcial. */
 export function mascararData(texto: string | null | undefined): string {
   const digitos = typeof texto === 'string' ? texto.replace(/\D/g, '').slice(0, 8) : '';

@@ -21,6 +21,7 @@ import Lancamentos from '../app/(main)/financas/lancamentos';
 import NovoLancamento from '../app/(main)/financas/novoLancamento';
 import PlanejarFin from '../app/(main)/financas/planejar';
 import PerfilFin from '../app/(main)/financas/perfil';
+import ContasFin from '../app/(main)/financas/contas';
 import { sessionStorage } from '../src/services/sessionStorage';
 
 jest.mock('../src/services/sessionStorage', () => ({
@@ -41,6 +42,7 @@ const routes = {
   '(main)/financas/novoLancamento': NovoLancamento,
   '(main)/financas/planejar': PlanejarFin,
   '(main)/financas/perfil': PerfilFin,
+  '(main)/financas/contas': ContasFin,
 };
 const user = { id: 1, nome: 'DEMO Teste', email: 'teste@demo.invalid', token: 'test-token', server: 'http://localhost:8080' };
 const fetchMock = jest.fn();
@@ -163,4 +165,28 @@ test('/financas/perfil reaproveita a tela existente', async () => {
   mockFetch(true);
   renderRouter(routes, { initialUrl: '/financas/perfil' });
   await screen.findByText('Seu espaço.');
+}, 15000);
+
+test('Contas é alcançável pelo Planejar e não vira uma sexta aba', async () => {
+  mockFetch(true);
+  const navigation = renderRouter(routes, { initialUrl: '/financas/planejar' });
+  await screen.findByText('Contas');
+
+  for (const label of ['Resumo — aba', 'Lançamentos — aba', 'Lançamento rápido — aba', 'Planejar — aba', 'Perfil — aba']) {
+    expect(screen.getByLabelText(label)).toBeTruthy();
+  }
+  expect(screen.queryByLabelText('Contas — aba')).toBeNull();
+
+  fireEvent.press(screen.getByLabelText('Contas financeiras — abrir'));
+  await screen.findByText('Sua primeira conta começa aqui');
+  expect(navigation.getPathname()).toContain('/financas/contas');
+  expect(screen.queryByLabelText('Contas — aba')).toBeNull();
+}, 15000);
+
+test('deep link /financas/contas com a flag desligada volta para o Início', async () => {
+  mockFetch(false);
+  const navigation = renderRouter(routes, { initialUrl: '/financas/contas' });
+  await screen.findByText('Seu dia, com mais intenção.');
+  expect(navigation.getPathname()).toBe('/home');
+  expect(screen.queryByText('Sua primeira conta começa aqui')).toBeNull();
 }, 15000);

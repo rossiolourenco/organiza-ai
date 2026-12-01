@@ -1,4 +1,9 @@
 import { request } from './api';
+import {
+  ContaFinanceira,
+  ContaFinanceiraAtualizacao,
+  ContaFinanceiraCriacao,
+} from '../types/financas';
 
 export interface ModulosResposta {
   tarefas: boolean;
@@ -23,4 +28,83 @@ export function lerModulos(body: unknown): ModulosResposta {
  */
 export function modulos(server: string, token: string): Promise<ModulosResposta> {
   return request<unknown>(server, '/modulos', {}, token, 5000).then(lerModulos);
+}
+
+const CONTAS = '/financas/contas';
+
+/**
+ * Confere o shape mínimo de `GET /api/financas/contas` antes de a resposta virar lista na tela.
+ *
+ * O TypeScript não protege em runtime: uma resposta nula/objeto faria a tela lançar ao filtrar e ficar
+ * presa em "Carregando". Corpo fora do contrato vira erro com "Tentar novamente".
+ */
+export function lerContas(body: unknown): ContaFinanceira[] {
+  if (!Array.isArray(body)) throw new Error('Resposta inesperada do servidor.');
+  return body as ContaFinanceira[];
+}
+
+/**
+ * `GET /api/financas/contas` — ativas por padrão; `incluirArquivadas=true` inclui as arquivadas (RF-03).
+ *
+ * Nenhum id de espaço/usuário vai no request: o servidor o deriva da sessão (RC-02).
+ */
+export function listarContas(
+  server: string,
+  token: string,
+  incluirArquivadas = false,
+): Promise<ContaFinanceira[]> {
+  return request<unknown>(
+    server,
+    `${CONTAS}?incluirArquivadas=${incluirArquivadas ? 'true' : 'false'}`,
+    {},
+    token,
+  ).then(lerContas);
+}
+
+/**
+ * `POST /api/financas/contas` com `Idempotency-Key` (RN-100). Repetir a mesma chave com o mesmo payload
+ * devolve o mesmo 201/corpo/`Location` sem criar de novo; por isso a tela reusa a chave na retentativa.
+ */
+export function criarConta(
+  server: string,
+  token: string,
+  dados: ContaFinanceiraCriacao,
+  idempotencyKey: string,
+): Promise<ContaFinanceira> {
+  if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim()) {
+    throw new Error('Chave de idempotência ausente.');
+  }
+  return request<ContaFinanceira>(server, CONTAS, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(dados),
+  }, token);
+}
+
+/** `PUT /api/financas/contas/{id}` — substituição completa; a `versao` vencida responde 409 (RN-103). */
+export function atualizarConta(
+  server: string,
+  token: string,
+  id: number,
+  dados: ContaFinanceiraAtualizacao,
+): Promise<ContaFinanceira> {
+  return request<ContaFinanceira>(server, `${CONTAS}/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(dados),
+  }, token);
+}
+
+/** `POST /api/financas/contas/{id}/arquivar` — idempotente, sem corpo (RF-08). */
+export function arquivar(server: string, token: string, id: number): Promise<ContaFinanceira> {
+  return request<ContaFinanceira>(server, `${CONTAS}/${id}/arquivar`, { method: 'POST' }, token);
+}
+
+/** `POST /api/financas/contas/{id}/desarquivar` — a conta volta a ser editável (RF-08). */
+export function desarquivar(server: string, token: string, id: number): Promise<ContaFinanceira> {
+  return request<ContaFinanceira>(server, `${CONTAS}/${id}/desarquivar`, { method: 'POST' }, token);
+}
+
+/** `DELETE /api/financas/contas/{id}` — 204; inexistente/outro espaço responde 404 (RF-07). */
+export function excluirConta(server: string, token: string, id: number): Promise<void> {
+  return request<void>(server, `${CONTAS}/${id}`, { method: 'DELETE' }, token);
 }

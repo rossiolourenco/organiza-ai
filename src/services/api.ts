@@ -7,7 +7,17 @@ export class ApiError extends Error {
     public status: number,
     public code?: string,
     public campos?: Record<string, string>,
+    /** Segundos do header `Retry-After` (só em 429); `null` quando ausente ou fora da faixa aceita. */
+    public retryAfterSegundos: number | null = null,
   ) { super(message); }
+}
+
+/** Lê `Retry-After` em segundos (1–3600); formatos de data ou valores absurdos são ignorados. */
+function lerRetryAfter(headers: Headers | undefined): number | null {
+  const valor = headers && typeof headers.get === 'function' ? headers.get('Retry-After') : null;
+  if (typeof valor !== 'string') return null;
+  const segundos = Number(valor.trim());
+  return Number.isInteger(segundos) && segundos >= 1 && segundos <= 3600 ? segundos : null;
 }
 export function normalizeServer(value: string): string {
   const raw = value.trim();
@@ -47,7 +57,8 @@ export async function request<T>(server: string, path: string, options: RequestI
       if (response.status === 401) message = token ? 'Sessão expirada. Entre novamente.' : 'E-mail ou senha incorretos.';
       if (response.status === 403) message = 'Você não tem acesso a este recurso.';
       if (response.status === 404) message = 'Registro não encontrado. Atualize a lista.';
-      throw new ApiError(message, response.status, code, campos);
+      throw new ApiError(message, response.status, code, campos,
+        response.status === 429 ? lerRetryAfter(response.headers) : null);
     }
     return response.status === 204 ? undefined as T : await response.json() as T;
   } catch (error) {
