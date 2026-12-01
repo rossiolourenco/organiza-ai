@@ -69,6 +69,8 @@ describe('listarContas', () => {
 
   it('valida cada item lido da API (id, tipo, nome, centavos e data)', () => {
     expect(lerContas([conta])).toEqual([conta]);
+    expect(lerContas([{ ...conta, arquivada: true, arquivadoEm: '2026-01-10T10:00:00Z' }]))
+      .toHaveLength(1);
     const invalidos: unknown[] = [
       null,
       'conta',
@@ -86,10 +88,16 @@ describe('listarContas', () => {
       { ...conta, dataSaldoInicial: '2026-02-30' },
       { ...conta, dataSaldoInicial: '01/11/2026' },
       { ...conta, moeda: null },
+      { ...conta, moeda: 'brl' },
+      { ...conta, moeda: 'BRLX' },
+      { ...conta, moeda: '' },
       { ...conta, cor: 123 },
       { ...conta, icone: 123 },
       { ...conta, arquivada: 'false' },
       { ...conta, versao: '3' },
+      { ...conta, arquivadoEm: '2026-01-10' },
+      { ...conta, criadoEm: 'ontem' },
+      { ...conta, atualizadoEm: 123 },
     ];
     for (const invalido of invalidos) {
       expect(() => lerContas([conta, invalido])).toThrow('Resposta inesperada do servidor.');

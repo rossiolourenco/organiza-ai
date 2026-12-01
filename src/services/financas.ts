@@ -1,6 +1,7 @@
 import { request } from './api';
 import { dataApiValida } from '../domain/financas/data';
 import { tipoContaValido } from '../domain/financas/contas';
+import { moedaValida } from '../domain/financas/dinheiro';
 import {
   ContaFinanceira,
   ContaFinanceiraAtualizacao,
@@ -34,13 +35,21 @@ export function modulos(server: string, token: string): Promise<ModulosResposta>
 
 const CONTAS = '/financas/contas';
 
+/** `criadoEm`/`atualizadoEm`/`arquivadoEm` chegam como timestamp ISO (ex.: `2026-11-29T15:04:05.123456Z`). */
+const DATA_HORA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function dataHoraIsoValida(valor: unknown): valor is string {
+  return typeof valor === 'string' && DATA_HORA_ISO.test(valor);
+}
+
 /**
  * Confere o item de conta antes de a resposta virar lista na tela.
  *
  * O `id` é interpolado nas URLs de escrita e o `tipo` indexa rótulos; um campo com tipo errado poderia
  * montar uma URL estranha ou quebrar a linha. Só o que a tela lê é validado: `id` seguro e positivo,
- * `tipo` do contrato, `nome` string, centavos inteiros seguros, data de calendário e os campos de
- * exibição (`moeda`, `arquivada`, `versao`). O servidor continua sendo a autoridade do conteúdo.
+ * `tipo` do contrato, `nome` string, centavos inteiros seguros, data de calendário, `moeda` ISO 4217 de
+ * 2 casas (mesma regra de `moedaValida`), `cor`/`icone`, `arquivada`, `versao` e os timestamps ISO
+ * (`arquivadoEm` nulo quando ativa). O servidor continua sendo a autoridade do conteúdo.
  */
 function contaValida(item: unknown): item is ContaFinanceira {
   if (typeof item !== 'object' || item === null) return false;
@@ -51,10 +60,13 @@ function contaValida(item: unknown): item is ContaFinanceira {
     && typeof conta.saldoInicialCentavos === 'number'
     && Number.isSafeInteger(conta.saldoInicialCentavos)
     && dataApiValida(conta.dataSaldoInicial)
-    && typeof conta.moeda === 'string'
+    && moedaValida(conta.moeda)
     && (conta.cor === null || typeof conta.cor === 'string')
     && (conta.icone === null || typeof conta.icone === 'string')
     && typeof conta.arquivada === 'boolean'
+    && (conta.arquivadoEm === null || dataHoraIsoValida(conta.arquivadoEm))
+    && dataHoraIsoValida(conta.criadoEm)
+    && dataHoraIsoValida(conta.atualizadoEm)
     && typeof conta.versao === 'number' && Number.isSafeInteger(conta.versao);
 }
 

@@ -36,6 +36,7 @@ _Última atualização: 2026-12-01_
 |---|---|---|
 | 2026-12-01 | F1-T01-mobile: Contas em rota oculta (`href: null`) + hub no Planejar; lista única com `incluirArquivadas=true`; `Idempotency-Key` por envio (reuso por impressão do payload); sinal do saldo explícito; `PUT` sem `moeda` com `versao`; 409/404 encerram a edição e recarregam; 429 bloqueia pelo `Retry-After`; fallback da chave sem Web Crypto; 401 delega ao `expire` | `docs/auto/DECISOES-F1.md` (D1–D9), spec `F1-T01` §8 |
 | 2026-12-01 | F1-T01-mobile (correções da revisão): threat model atualizado (M4 `Mitigado` só em Contas; M3 permanece `Parcial` com a rota/deep link cobertos; M5/SM8 **Aceito RA8**); validação dos itens da API e rótulo de tipo sem protótipo; erro de `nome` anunciado; `Retry-After` também em ações; chave renovada em 422; mensagens genéricas; testes de 409/404 no POST, `errors[]` de cor/ícone, storage zero e duplo envio | `docs/auto/DECISOES-F1.md` (D10–D14), `docs/financas/THREAT-MODEL-MOBILE.md` |
+| 2026-12-01 | F1-T01-mobile (rodada 2): `Input` ganhou `invalid` opcional (borda do `nome` sem duplicar texto); 401 de ação descarta a chave; centavos `12.5` → “inteiros” e só `MAX_SAFE_INTEGER+1` → “limite”; moeda ISO/timestamps ISO em `contaValida`, `—` no lugar de `R$` inventado; docs alinhadas a **M3 `Parcial`** | `docs/auto/DECISOES-F1.md` (D15–D17) |
 | 2026-11-29 | F0-T09 mobile: assinatura da seção 8 no repo do app (`docs/financas/THREAT-MODEL-MOBILE.md`); nenhum item M1–M10 `Mitigado` — M1/M10 `Parcial` (401 em chamadas diretas e guarda de build); M2/M3 `Parcial`; SM1–SM14 e riscos RA1–RA7; web §8 continua pendente até o dono linkar/ratificar R14 | `docs/auto/DECISOES-F0.md` (D60–D70), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-11-29 | F0-T09 mobile (auditoria rodada 1): achado alto — a assinatura declarava M1/M10 `Mitigado` sem prova; corrigida para `Parcial`, com SM10–SM14/RA5–RA7 (401, backup do token, caches LGPD, R10, falha ao limpar); **código inalterado**, gaps com F1/3.4/LGPD | `docs/auto/DECISOES-F0.md` (D67–D70) |
 | 2026-11-29 | F0-T08 mobile: domínio em `src/domain/financas/`; campos controlados; sem `aria-invalid` no RN (alerta + borda); colar×digitar reconstruído no `onChangeText`; `ApiError.code/campos` em 4xx; gate/commit pendentes (shell negado) | `docs/auto/DECISOES-F0.md` (D42–D49) |
@@ -129,8 +130,13 @@ _Última atualização: 2026-12-01_
   `_layout.tsx` (as cinco abas continuam iguais) e o Planejar virou hub. Testes novos em
   `tests/{contas,contas-dominio,financas-contas-servico}.test.*` e cenários de rota/aba em
   `tests/financas.test.tsx`; nenhum teste existente foi enfraquecido. Gate `npm run verify` full (typecheck,
-  lint, Jest e export) verde em 2026-12-01; suíte em **24 arquivos / 222 testes**.
-- F1-T01-mobile (rodada 1 de revisão): `THREAT-MODEL-MOBILE.md` atualizado (M4/M3 `Mitigado` só em Contas;
-  M5/SM8 `Aceito (RA8)`; SM1/SM10 e itens não feitos reatribuídos), validação dos itens da API, rótulo
-  "Saldo inicial", erro de `nome` anunciado, `Retry-After` em ações, mensagens genéricas e testes de
-  409/404 no POST, `errors[]` de cor/ícone, `incluirArquivadas=true`, storage zero e duplo envio. Decisões D10–D14.
+  lint, Jest e export) verde em 2026-12-01; suíte em **24 arquivos / 223 testes**.
+- F1-T01-mobile (rodada 1 de revisão): `THREAT-MODEL-MOBILE.md` atualizado (M4 `Mitigado` só em Contas; M3
+  permanece `Parcial` — F1-T10-mobile; M5/SM8 `Aceito (RA8)`; SM1/SM10 e itens não feitos reatribuídos), validação
+  dos itens da API, rótulo "Saldo inicial", erro de `nome` anunciado, `Retry-After` em ações, mensagens genéricas
+  e testes de 409/404 no POST, `errors[]` de cor/ícone, `incluirArquivadas=true`, storage zero e duplo envio.
+  Decisões D10–D14.
+- F1-T01-mobile (rodada 2 de revisão): `PROGRESS.md`/D11 alinhados a **M3 `Parcial`** (só M4 `Mitigado` em Contas);
+  401 de ação também descarta a chave; validação de centavos corrigida (`12.5` → “centavos inteiros”); moeda
+  validada como ISO de 2 casas e timestamps ISO em `contaValida`, com `—` em vez de `R$` para moeda inválida; o
+  `Input` ganhou `invalid` opcional (borda vermelha do `nome`) sem duplicar o texto. Decisões D15–D17.

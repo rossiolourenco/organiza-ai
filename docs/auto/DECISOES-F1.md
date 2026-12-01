@@ -135,8 +135,9 @@
   transporte); SM12/RA2/RA6 e caches locais → **LGPD (com F1-T10-mobile)**; M8/R14/RA1 → decisão/checklist
   **F1-T10-mobile**; SM3/SM5 → **F1-T10-mobile**.
 - **Motivo:** o documento é evidência de segurança; não promover M1 (o 401 ainda falha em
-  `AuthProvider`/`SettingsProvider`/`FocusProvider`) nem esconder o que não foi feito. A promoção de M3/M4 tem
-  teste e escopo declarado; as próximas telas financeiras repetem o padrão.
+  `AuthProvider`/`SettingsProvider`/`FocusProvider`) nem esconder o que não foi feito. A promoção de M4 tem
+  teste e escopo declarado; M3 permanece `Parcial` (id de deep link ausente, mas 404 alheio é prova do servidor) e
+  as próximas telas financeiras repetem o padrão.
 
 ### D12 — Validação da resposta e rótulo de tipo sem protótipo
 - **Contexto:** o `id` devolvido pela API é interpolado nas URLs de `PUT`/`DELETE`/`arquivar` e o `tipo` indexava
@@ -175,6 +176,41 @@
 - **Motivo:** são correções de baixo risco que não mudam o contrato da API nem o comportamento de Tarefas; cada uma
   tem teste ou é coberta por um teste existente da tela. O saldo inseguro continua fora da lista (D12), mas o
   formulário mantém a defesa em profundidade e a mensagem correta caso receba o valor por outro caminho.
+
+### D15 — Borda visual do `nome` sem duplicar o texto de erro
+- **Contexto:** com o erro do `nome` fora do `Input`, o campo perdeu a borda vermelha; o `Input` compartilhado não
+  expõe estado visual sem também renderizar o texto do erro.
+- **Opções:** (a) passar `error` e manter o texto duplicado; (b) adicionar uma prop opcional `invalid` que só muda a
+  borda; (c) criar um `Input` só para Finanças.
+- **Escolha:** (b). `Input` ganhou `invalid?: boolean` (padrão `false`), aplicada apenas ao `borderColor`; o
+  `ContaFormulario` passa `invalid={!!erroDoCampo('nome')}` e mantém o `Text` com `role="alert"`/live region.
+- **Motivo:** é aditivo e não muda nenhum uso existente de Tarefas (padrão `false`), evita duplicar a mensagem e
+  mantém o anúncio acessível. (c) duplicaria o componente por um detalhe visual.
+
+### D16 — 401 em ação também descarta a chave; ordem da validação de centavos
+- **Contexto:** a evidência do SM10 dizia que `tratarErroDeEscrita` **e** `tratarErroDeAcao` descartavam a chave,
+  mas só o primeiro fazia; além disso, a validação testava `isSafeInteger` antes de `isInteger`, deixando o ramo de
+  “centavos inteiros” inalcançável para `12.5`.
+- **Escolha:** `tratarErroDeAcao` no ramo 401 também faz `chavePendente.current = null` (além de fechar o formulário
+  e chamar `expire`); a validação passou a checar `!Number.isInteger` primeiro e `!Number.isSafeInteger` depois.
+  Teste novo em `ContaFormulario` para `12.5` (“Informe o valor em centavos inteiros.”) e o de limite seguro
+  continua valendo para `MAX_SAFE_INTEGER + 1`.
+- **Motivo:** a chave pendente não pode sobreviver a uma sessão encerrada, mesmo quando o 401 vem de uma ação da
+  lista; a ordem das mensagens segue a causa real do valor (não inteiro ≠ fora do intervalo seguro). O teste do
+  descarte em ação não é observável (a tela desmonta na sessão expirada), então a prova é o código + o teste de
+  `expire`/formulário fechado já existente.
+
+### D17 — Moeda/timestamps validados na resposta; `—` em vez de `R$` inventado
+- **Contexto:** `contaValida` prometia `item is ContaFinanceira` sem validar `arquivadoEm`/`criadoEm`/`atualizadoEm`,
+  e `saldoFormatado` usava `normalizarMoeda`, que troca moeda inválida por `BRL` — exibiria `R$` para um valor que
+  não é em reais.
+- **Opções:** (a) estreitar o tipo para só os campos validados; (b) validar os três timestamps e a moeda.
+- **Escolha:** (b). `contaValida` exige `moedaValida` (ISO 4217 de 2 casas), `arquivadoEm` nulo ou ISO e
+  `criadoEm`/`atualizadoEm` ISO; `saldoFormatado` devolve `—` quando `moedaValida` falha, sem fallback `BRL`.
+- **Motivo:** manter o tipo do contrato sem espalhar um subtipo pela tela; uma resposta corrompida vira erro
+  visível com retry (ou `—` na defesa em profundidade) em vez de um valor monetário falso. A documentação foi
+  alinhada: M4 é o único promovido (`Mitigado` só em Contas); M3 permanece `Parcial` no threat model, D11 e
+  `PROGRESS.md`.
 
 ## Pendências registradas na F1-T01-mobile
 

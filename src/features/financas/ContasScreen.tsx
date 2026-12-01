@@ -13,7 +13,7 @@ import {
 import { ContaFinanceira, ContaFinanceiraCriacao, ROTULOS_TIPO } from '../../types/financas';
 import { formatarDataApi } from '../../domain/financas/data';
 import { corContaValida } from '../../domain/financas/contas';
-import { formatarCentavos, normalizarMoeda } from '../../domain/financas/dinheiro';
+import { formatarCentavos, moedaValida, normalizarMoeda } from '../../domain/financas/dinheiro';
 import { chaveIdempotencia } from '../../domain/financas/idempotencia';
 import { ErroDeFormulario, traduzirErroDeTransporte } from '../../domain/financas/problema-api';
 import { tokens, useTheme } from '../../theme/ThemeProvider';
@@ -39,10 +39,11 @@ function statusDe(erro: unknown): number {
   return erro instanceof ApiError ? erro.status : 0;
 }
 
-/** Formata centavos + moeda do servidor; valor não seguro (só alcançável por API) vira `—`. */
+/** Formata centavos + moeda do servidor; valor não seguro ou moeda inválida vira `—` (sem fallback BRL). */
 function saldoFormatado(conta: ContaFinanceira): string {
+  if (!moedaValida(conta.moeda)) return '—';
   try {
-    return formatarCentavos(conta.saldoInicialCentavos, normalizarMoeda(conta.moeda));
+    return formatarCentavos(conta.saldoInicialCentavos, conta.moeda);
   } catch {
     return '—';
   }
@@ -266,6 +267,7 @@ export default function ContasScreen() {
     setConfirmando(null);
 
     if (status === 401) {
+      chavePendente.current = null;
       fecharFormulario();
       if (token) expire(token);
     }

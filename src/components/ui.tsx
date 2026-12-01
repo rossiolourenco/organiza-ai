@@ -247,14 +247,14 @@ export function FloatingActionButton({ icon = 'plus', label, onPress, bottom = 2
 
 /* --------------------------------- inputs --------------------------------- */
 
-export function Input({ label, hint, error, rightAccessory, ...props }: TextInputProps & {
-  label: string; hint?: string; error?: string | null; rightAccessory?: React.ReactNode;
+export function Input({ label, hint, error, invalid = false, rightAccessory, ...props }: TextInputProps & {
+  label: string; hint?: string; error?: string | null; invalid?: boolean; rightAccessory?: React.ReactNode;
 }) {
   const { colors } = useTheme();
   return <View style={{ gap: 6 }}>
     <Label size="caption" weight="semibold" style={{ color: colors.muted }}>{label}</Label>
     <View style={[styles.input, { backgroundColor: colors.surfaceSecondary, flexDirection: 'row',
-      alignItems: 'center', borderColor: error ? colors.danger : colors.border, paddingHorizontal: 0 },
+      alignItems: 'center', borderColor: error || invalid ? colors.danger : colors.border, paddingHorizontal: 0 },
       props.multiline && { minHeight: 96, alignItems: 'flex-start' }]}>
       <TextInput accessibilityLabel={label} placeholderTextColor={colors.muted}
         {...props} style={[{ flex: 1, color: colors.text, fontSize: tokens.font.body,

@@ -671,6 +671,23 @@ describe('ContasScreen — persistência', () => {
 });
 
 describe('ContaFormulario', () => {
+  it('distingue centavos não inteiros de valor acima do limite seguro', async () => {
+    const onSalvar = jest.fn();
+    render(
+      <ThemeProvider>
+        <ContaFormulario conta={conta({ saldoInicialCentavos: 12.5 })}
+          moeda="BRL" salvando={false} bloqueado={false} esperaSegundos={null}
+          erroGeral={null} errosCampo={{}} onSalvar={onSalvar}
+          onCancelar={jest.fn()} onEditar={jest.fn()} />
+      </ThemeProvider>,
+    );
+
+    fireEvent.press(screen.getByLabelText('Salvar alterações'));
+    await screen.findByText('Informe o valor em centavos inteiros.');
+    expect(screen.queryByText(/Saldo acima do limite suportado pelo app/)).toBeNull();
+    expect(onSalvar).not.toHaveBeenCalled();
+  });
+
   it('bloqueia saldo acima do limite seguro com texto próprio', async () => {
     const onSalvar = jest.fn();
     render(

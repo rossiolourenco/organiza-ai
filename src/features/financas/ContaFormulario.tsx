@@ -126,11 +126,11 @@ export function ContaFormulario({
       erros.nome = "Use ao menos uma letra ou número e não use caracteres invisíveis, de controle, '<' ou '>'.";
     }
     if (magnitude === null) erros.saldoInicialCentavos = 'Informe o saldo inicial.';
-    else if (!Number.isSafeInteger(magnitude)) {
+    else if (!Number.isInteger(magnitude)) {
+      erros.saldoInicialCentavos = 'Informe o valor em centavos inteiros.';
+    } else if (!Number.isSafeInteger(magnitude)) {
       erros.saldoInicialCentavos =
         'Saldo acima do limite suportado pelo app. Informe um valor menor para continuar.';
-    } else if (!Number.isInteger(magnitude)) {
-      erros.saldoInicialCentavos = 'Informe o valor em centavos inteiros.';
     }
     if (data === null) erros.dataSaldoInicial = 'Informe a data do saldo inicial.';
     else if (!dataApiValida(data)) erros.dataSaldoInicial = 'Data inválida.';
@@ -192,7 +192,7 @@ export function ContaFormulario({
       <Input label="Nome da conta" value={nome}
         onChangeText={texto => { setNome(texto); limparErrosDoServidor(); }}
         onBlur={() => tocar('nome')} maxLength={80} autoCapitalize="sentences"
-        placeholder="Conta corrente, carteira…" />
+        invalid={!!erroDoCampo('nome')} placeholder="Conta corrente, carteira…" />
       {erroDoCampo('nome') ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
         style={{ color: colors.danger, fontSize: tokens.font.caption }}>{erroDoCampo('nome')}</Text> : null}
     </View>
