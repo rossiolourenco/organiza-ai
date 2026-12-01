@@ -180,6 +180,26 @@ describe('ContasScreen — card de saldos', () => {
     expect(chamadasSaldos()[0]).toContain('incluirArquivadas=false');
   });
 
+  it('não apaga a data parcial digitada quando a primeira resposta chega', async () => {
+    let liberar!: (valor: unknown) => void;
+    const pendente = new Promise(resolve => { liberar = resolve; });
+    comRotas({
+      contas: async () => resposta([conta()]),
+      saldos: () => pendente,
+    });
+    renderContas();
+
+    await screen.findByText('Carregando saldos…');
+    // Data parcial: o `CampoData` emite `null`, mas o usuário tocou no campo (D65).
+    fireEvent.changeText(campoDaData(), '15');
+    expect(campoDaData().props.value).toBe('15');
+
+    await act(async () => { liberar(resposta(saldosDoEspaco())); });
+    await screen.findByText('Realizado em 29/11/2026');
+
+    expect(campoDaData().props.value).toBe('15');
+  });
+
   it('Ver saldo envia a data digitada e Hoje reconsulta sem data', async () => {
     comRotas({
       contas: async () => resposta([conta()]),
@@ -203,6 +223,51 @@ describe('ContasScreen — card de saldos', () => {
     await screen.findByText('Realizado em 29/11/2026');
     expect(ultimaChamadaSaldos()).not.toContain('data=');
     expect(campoDaData().props.value).toBe('29/11/2026');
+  });
+
+  it('resposta de 31/12 resolvida depois da de 15/01 não sobrescreve a mais nova', async () => {
+    const pendentes: ((valor: unknown) => void)[] = [];
+    comRotas({
+      contas: async () => resposta([conta()]),
+      saldos: async (url) => {
+        // Carga inicial (sem data) responde; as consultas seguintes ficam pendentes para o teste ordenar.
+        if (!url.includes('data=')) return resposta(saldosDoEspaco());
+        return new Promise(resolve => { pendentes.push(resolve); });
+      },
+    });
+    renderContas();
+
+    await screen.findByText('Realizado em 29/11/2026');
+
+    // Consulta antiga (31/12) e, com ela em voo, o toggle dispara a mais nova (o servidor aplica 15/01).
+    fireEvent.changeText(campoDaData(), '31122026');
+    fireEvent.press(screen.getByLabelText('Ver saldo'));
+    await waitFor(() => expect(pendentes).toHaveLength(1));
+    fireEvent.press(screen.getByLabelText('Incluir contas arquivadas no saldo'));
+    await waitFor(() => expect(pendentes).toHaveLength(2));
+
+    // A mais nova (15/01) chega primeiro e é a que fica.
+    await act(async () => {
+      pendentes[1](resposta(saldosDoEspaco({
+        data: '2026-01-15', totalRealizadoCentavos: 249800, totalPrevistoCentavos: 209800,
+      })));
+    });
+    await screen.findByText('Realizado em 15/01/2026');
+    expect(screen.getByText('R$ 2.498,00')).toBeTruthy();
+
+    // A antiga (31/12) chega depois e é descartada pela geração.
+    await act(async () => {
+      pendentes[0](resposta(saldosDoEspaco({
+        data: '2026-12-31',
+        contas: [saldoConta({ saldoRealizadoCentavos: 777777, saldoPrevistoCentavos: 777777 })],
+        totalRealizadoCentavos: 777777,
+        totalPrevistoCentavos: 777777,
+      })));
+    });
+    await waitFor(() => expect(screen.queryByText('R$ 7.777,77')).toBeNull());
+    expect(screen.getByText('Realizado em 15/01/2026')).toBeTruthy();
+    expect(screen.queryByText('Realizado em 31/12/2026')).toBeNull();
+    expect(screen.getByText('R$ 2.498,00')).toBeTruthy();
   });
 
   it('não consulta com a data vazia e mostra o recado no campo', async () => {
@@ -244,8 +309,10 @@ describe('ContasScreen — card de saldos', () => {
     fireEvent.press(screen.getByLabelText('Ver saldo'));
 
     expect(await screen.findByText('Data inválida. Use AAAA-MM-DD.')).toBeTruthy();
-    expect(screen.getByText('Não foi possível carregar os saldos. Data inválida. Use AAAA-MM-DD.'))
-      .toBeTruthy();
+    // Sem duplicar a frase específica: o card fica com o contexto genérico e o campo com o `errors[data]`.
+    expect(screen.getByText('Não foi possível carregar os saldos.')).toBeTruthy();
+    expect(screen.queryByText('Não foi possível carregar os saldos. Data inválida. Use AAAA-MM-DD.'))
+      .toBeNull();
     expect(screen.getByText('Conta corrente')).toBeTruthy();
     expect(screen.getByLabelText('Tentar novamente os saldos')).toBeTruthy();
   });
@@ -274,7 +341,34 @@ describe('ContasScreen — card de saldos', () => {
     expect(chamadas).toBe(2);
   });
 
-  it('recarrega os saldos depois de escrita de conta e no Atualizar, com a data aplicada', async () => {
+  it('falha depois de uma leitura boa limpa os valores antigos e mostra o retry', async () => {
+    let chamadas = 0;
+    comRotas({
+      contas: async () => resposta([conta()]),
+      saldos: async () => {
+        chamadas += 1;
+        if (chamadas === 1) return resposta(saldosDoEspaco());
+        throw new Error('network');
+      },
+    });
+    renderContas();
+
+    await screen.findByText('Realizado R$ 1.249,00 · Previsto R$ 1.049,00');
+    expect(screen.getByText('R$ 1.249,00')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Incluir contas arquivadas no saldo'));
+
+    expect(await screen.findByText(
+      'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.')).toBeTruthy();
+    // Nada do período anterior fica na tela (D61): nem totais, nem valores por conta.
+    expect(screen.queryByText('R$ 1.249,00')).toBeNull();
+    expect(screen.queryByText('Realizado em 29/11/2026')).toBeNull();
+    expect(screen.queryByText('Realizado R$ 1.249,00 · Previsto R$ 1.049,00')).toBeNull();
+    expect(screen.getByText('Conta corrente')).toBeTruthy();
+    expect(screen.getByLabelText('Tentar novamente os saldos')).toBeTruthy();
+  });
+
+  it('recarrega os saldos depois de escrita de conta e no Atualizar, sem fixar a data no modo Hoje', async () => {
     comRotas({
       contas: async (url, options) => {
         if (url.endsWith('/arquivar')) return resposta(conta({ arquivada: true }));
@@ -294,15 +388,95 @@ describe('ContasScreen — card de saldos', () => {
     await screen.findByText('Conta arquivada.');
 
     await waitFor(() => expect(chamadasSaldos()).toHaveLength(2));
-    // Recarga de fundo repete a data efetiva aplicada (nunca uma digitação parcial).
-    expect(chamadasSaldos()[1]).toContain('data=2026-11-29');
+    // Depois de "Hoje"/carga inicial, a recarga de fundo volta a perguntar o hoje do servidor (D66).
+    expect(chamadasSaldos()[1]).not.toContain('data=');
 
     await waitFor(() => expect(screen.getByLabelText('Atualizar').props.accessibilityState)
       .toMatchObject({ disabled: false }));
     fireEvent.press(screen.getByLabelText('Atualizar'));
 
     await waitFor(() => expect(chamadasSaldos()).toHaveLength(3));
-    expect(chamadasSaldos()[2]).toContain('data=2026-11-29');
+    expect(chamadasSaldos()[2]).not.toContain('data=');
+  });
+
+  it('esconde o saldo por conta enquanto uma nova consulta corre', async () => {
+    let liberar!: (valor: unknown) => void;
+    let chamadas = 0;
+    comRotas({
+      contas: async () => resposta([conta()]),
+      saldos: async () => {
+        chamadas += 1;
+        if (chamadas === 1) return resposta(saldosDoEspaco());
+        return new Promise(resolve => { liberar = resolve; });
+      },
+    });
+    renderContas();
+
+    await screen.findByText('Realizado R$ 1.249,00 · Previsto R$ 1.049,00');
+
+    fireEvent.press(screen.getByLabelText('Incluir contas arquivadas no saldo'));
+    await screen.findByText('Carregando saldos…');
+
+    // Mudou a data/filtro: o valor da leitura anterior não fica na linha (D68), como os totais no card.
+    expect(screen.queryByText('Realizado R$ 1.249,00 · Previsto R$ 1.049,00')).toBeNull();
+    expect(screen.queryByText('R$ 1.249,00')).toBeNull();
+
+    await act(async () => { liberar(resposta(saldosDoEspaco())); });
+    expect(await screen.findByText('Realizado R$ 1.249,00 · Previsto R$ 1.049,00')).toBeTruthy();
+  });
+
+  it('depois de Hoje a recarga de fundo volta a omitir data (virada do dia)', async () => {
+    let hoje = '2026-11-29';
+    comRotas({
+      contas: async (url) => {
+        if (url.endsWith('/arquivar')) return resposta(conta({ arquivada: true }));
+        return resposta([conta()]);
+      },
+      saldos: async () => resposta(saldosDoEspaco({ hoje, data: hoje })),
+    });
+    renderContas();
+
+    await screen.findByText('Realizado em 29/11/2026');
+
+    // 23:59 no fuso do espaço: "Hoje" pergunta de novo (sem data) e o servidor já responde 30/11.
+    hoje = '2026-11-30';
+    fireEvent.press(screen.getByLabelText('Hoje'));
+    await screen.findByText('Realizado em 30/11/2026');
+    expect(ultimaChamadaSaldos()).not.toContain('data=');
+    expect(campoDaData().props.value).toBe('30/11/2026');
+
+    // 00:05: a recarga pós-escrita não pode fixar o 30/11 — volta a perguntar o hoje do servidor (D66).
+    hoje = '2026-12-01';
+    fireEvent.press(screen.getByLabelText('Arquivar conta Conta corrente'));
+    await screen.findByText('Conta arquivada.');
+
+    await waitFor(() => expect(ultimaChamadaSaldos()).not.toContain('data='));
+    expect(await screen.findByText('Realizado em 01/12/2026')).toBeTruthy();
+  });
+
+  it('mantém a data aplicada nas recargas depois de Ver saldo', async () => {
+    comRotas({
+      contas: async (url) => {
+        if (url.endsWith('/arquivar')) return resposta(conta({ arquivada: true }));
+        return resposta([conta()]);
+      },
+      saldos: async url => resposta(saldosDoEspaco({
+        data: url.includes('data=2026-12-31') ? '2026-12-31' : '2026-11-29',
+      })),
+    });
+    renderContas();
+
+    await screen.findByText('Realizado em 29/11/2026');
+    fireEvent.changeText(campoDaData(), '31122026');
+    fireEvent.press(screen.getByLabelText('Ver saldo'));
+    await screen.findByText('Realizado em 31/12/2026');
+
+    await waitFor(() => expect(screen.getByLabelText('Atualizar').props.accessibilityState)
+      .toMatchObject({ disabled: false }));
+    fireEvent.press(screen.getByLabelText('Atualizar'));
+
+    await waitFor(() => expect(chamadasSaldos().length).toBeGreaterThanOrEqual(3));
+    expect(ultimaChamadaSaldos()).toContain('data=2026-12-31');
   });
 
   it('inclui as arquivadas no saldo e no total quando o toggle é ligado (RN-015)', async () => {

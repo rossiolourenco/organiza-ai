@@ -780,10 +780,10 @@
 - **Contexto:** RN-080: o "hoje" é o do fuso do espaço; a data do aparelho pode estar em outro fuso e nunca deve ser
   usada como referência. O web grava a data **pedida** separada da **aplicada** (D167/D171/D174).
 - **Escolha:** `carregarSaldos(data)` grava `dataSolicitada` antes do request; a primeira carga passa `null` (query
-  sem `data`) e, ao responder, preenche o `CampoData` com o `data` do servidor **somente se o usuário não digitou**
-  enquanto a carga corria (`dataDigitada`). "Hoje" passa `null` e atualiza o campo; "Ver saldo" passa a data do
-  campo; retry, toggle de arquivadas, pull-to-refresh, "Atualizar" e recargas pós-escrita repetem a **data pedida**
-  (após sucesso, a `data` aplicada) e não sobrescrevem a digitação em andamento.
+  sem `data`) e, ao responder, preenche o `CampoData` com o `data` do servidor **somente se o usuário não tocou no
+  campo** (ajustado em D65). "Hoje" passa `null` e atualiza o campo; "Ver saldo" passa a data do campo; retry,
+  toggle de arquivadas, pull-to-refresh, "Atualizar" e recargas pós-escrita repetem a **data pedida** — `null` em
+  "Hoje" continua omitindo `data` (ajustado em D66) — e não sobrescrevem a digitação em andamento.
 - **Motivo:** o servidor decide o fuso; a recarga de fundo não pode descartar um "Ver saldo" em voo nem repetir uma
   data antiga; o campo nunca mostra uma data parcial inventada.
 
@@ -792,9 +792,9 @@
   esconder o que o servidor respondeu (ADR-0007/D170 do web).
 - **Escolha:** estados próprios (`saldosCarregando`, `erroSaldos`, `erroSaldosCampo`). Erro de leitura limpa os
   números antigos e mostra o problema com "Tentar novamente os saldos" (rótulo próprio para não colidir com o
-  "Tentar novamente" da lista). `400 VALOR_INVALIDO` põe `errors[data]` no `CampoData` e o card mostra o contexto
-  **prefixado** ("Não foi possível carregar os saldos. …") para o mesmo texto não aparecer duas vezes; `404` e falha
-  de rede usam a mensagem já traduzida; `401` chama `expire`. Campo vazio não chama a API e pede a data ou "Hoje".
+  "Tentar novamente" da lista). `400 VALOR_INVALIDO` põe `errors[data]` no `CampoData` e o card mostra só o contexto
+  genérico (ajustado no D67); `404` e falha de rede usam a mensagem já traduzida; `401` chama `expire`. Campo vazio
+  não chama a API e pede a data ou "Hoje".
 - **Motivo:** o card é uma leitura independente da lista (a tabela de contas e as ações continuam utilizáveis) e o
   texto por campo é o que o usuário corrige; o prefixo evita anúncio duplicado pelo leitor de tela.
 
@@ -830,7 +830,65 @@
 - **Motivo:** o documento deve refletir a exposição real (a captura mostra mais valores) sem transformar a entrega
   numa decisão de plataforma (`expo-screen-capture`/`FLAG_SECURE`/blur seguem com o dono).
 
-### Pendências registradas na F1-T05-mobile
+## Correções da revisão/auditoria da F1-T05-mobile (rodada 1, 2026-12-01)
+
+> `reviewer`: **aprovado com ressalvas** (4 baixos + observações); `security-auditor`: **sem achado
+> bloqueante/alto/médio** (1 baixo). Correções em um commit, sem enfraquecer teste e sem tocar em backend/banco/
+> Tarefas/web.
+
+### D65 — Toque no campo da data, inclusive parcial, preservado na primeira resposta
+- **Contexto:** a primeira carga preenche o `CampoData` com o `hoje`/`data` do servidor só quando o usuário "não
+  digitou". A prova usada era `dataDigitada.current === null`, mas o `CampoData` emite `null` para uma data
+  **parcial** (ex.: `15`) — a resposta em voo apagava o que estava sendo digitado.
+- **Escolha:** `alterarDataReferencia` marca um ref independente do valor (`dataTocada.current = true`), inclusive
+  quando o campo emite `null`; a primeira resposta só preenche o campo se ele **não foi tocado**. A digitação
+  continua preservada nas recargas de fundo (`atualizarCampo=false`, como antes).
+- **Motivo:** o toque é o fato observável (o valor parcial não carrega informação de "não tocou"); não sobrescrever
+  digitação em voo é a regra do D174 do web. Teste: primeira resposta suspensa + `15` digitado + liberar resposta →
+  o texto permanece.
+
+### D66 — "Hoje" volta a omitir `data` em toda recarga (virada do dia)
+- **Contexto:** após uma leitura, `dataSolicitada` era substituída pela `data` aplicada. Isso fixava o "hoje" da
+  primeira consulta nas recargas seguintes: um app aberto às 23:59 podia continuar mostrando/consultando o dia
+  anterior às 00:05, sem perguntar o novo hoje ao servidor (RN-080).
+- **Escolha:** o ref só recebe a `data` aplicada quando a consulta levou uma **data explícita** (`data !== null`,
+  "Ver saldo"); "Hoje"/carga inicial mantêm `dataSolicitada = null`, então retry, toggle, pull-to-refresh,
+  "Atualizar" e recargas pós-escrita voltam a omitir `data`. O campo continua recebendo a `data` aplicada nas
+  consultas explícitas (rótulo e campo iguais ao que o servidor devolveu).
+- **Motivo:** "hoje" é uma **pergunta** ao servidor, não um valor a ser congelado; "Ver saldo" com data digitada é
+  um período escolhido e deve ser mantido. Mesmo comportamento do D174 do web. Testes: virada 23:59→00:05 com
+  recarga pós-escrita sem `data`; "Ver saldo" mantendo a data aplicada no "Atualizar".
+
+### D67 — `errors[data]` só no campo; card com contexto genérico
+- **Contexto:** com 400 `VALOR_INVALIDO`, a mensagem específica aparecia **duas vezes** (card e campo) e o leitor de
+  tela anunciava o mesmo texto em dois lugares.
+- **Escolha:** quando há `errors[data]`, o card mostra só o contexto ("Não foi possível carregar os saldos.") e a
+  frase do servidor fica exclusivamente no `CampoData`; sem erro de campo, o card mantém a mensagem traduzida do
+  Problem Details (rede/404/etc.). O retry "Tentar novamente os saldos" continua disponível.
+- **Motivo:** corrige a duplicação do D61 sem esconder o motivo; o campo é onde o usuário corrige. Teste ajustado
+  (mensagem específica única + card genérico).
+
+### D68 — Saldo por conta escondido enquanto uma nova consulta corre (achado baixo)
+- **Contexto:** os totais sumiam durante `saldosCarregando`, mas a linha de cada conta continuava exibindo o
+  realizado/previsto da **data anterior** enquanto a nova data/filtro era consultado — número de outro período ao
+  lado do rótulo novo.
+- **Escolha:** o mapa `saldosPorConta` só é montado quando a leitura terminou (`!saldosCarregando`); durante a
+  consulta a linha não mostra o par realizado/previsto (os totais já ficavam ocultos). Nada é inventado/`—` na
+  linha — o bloco simplesmente aguarda a resposta.
+- **Motivo:** mesma regra dos totais (D61): dado de um período não pode ser lido como se fosse do período novo.
+  Teste: com a resposta pendente, o valor por conta da leitura anterior não aparece.
+
+### D69 — Evidência e contagens da rodada
+- **Escolha:** 6 testes novos em `tests/saldos.test.tsx` (data parcial preservada, resposta fora de ordem,
+  falha depois de leitura boa, valor por conta oculto durante a consulta, recarga após "Hoje" sem `data` na virada
+  do dia e "Ver saldo" mantendo a data no "Atualizar"); o teste de `errors[data]` e o de recarga pós-escrita foram
+  ajustados à nova regra (D66/D67), sem remover asserções. Gate `npm run verify` full verde — **36 suítes /
+  425 testes** (419 + 6), typecheck, lint e export Web/iOS/Android. Nenhum status do threat model mudou (M1/M4
+  `Parcial`/`Mitigado`, M5/SM8/RA8 seguem **aceitos**).
+- **Motivo:** cada correção tem prova observável; a evidência do threat model só foi atualizada onde o
+  comportamento/citção mudou, sem promoção sem prova.
+
+### Pendências registradas na F1-T05-mobile (atualizadas na rodada 1)
 
 - **Validação em aparelho físico (dono):** conferir a digitação da data no card, o atalho "Hoje", o toggle de
   arquivadas, os totais em telas estreitas e o anúncio da região viva/leitor de tela. Os testes cobrem

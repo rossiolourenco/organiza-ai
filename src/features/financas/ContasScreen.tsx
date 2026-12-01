@@ -158,10 +158,10 @@ export default function ContasScreen() {
   const dataSolicitada = useRef<string | null>(null);
   /** `incluirArquivadas` em ref: a consulta não muda de identidade quando o toggle muda (efeito de sessão). */
   const incluirArquivadasRef = useRef(false);
-  /** Primeira resposta de saldos preenche o campo só se o usuário não digitou (D174). */
+  /** Primeira resposta de saldos preenche o campo só se o usuário não tocou nele (D174). */
   const primeiraCargaSaldos = useRef(true);
-  /** Último valor entregue pelo campo da data (para não sobrescrever digitação em voo). */
-  const dataDigitada = useRef<string | null>(null);
+  /** Marca que o usuário tocou no campo da data — inclusive com valor parcial (`null`) ou vazio. */
+  const dataTocada = useRef(false);
 
   useEffect(() => {
     montado.current = true;
@@ -186,15 +186,15 @@ export default function ContasScreen() {
       });
       if (atual !== geracaoSaldos.current || !montado.current) return;
       setSaldos(resposta);
-      // A partir daqui a recarga de fundo repete a data efetiva que o servidor aplicou.
-      dataSolicitada.current = resposta.data;
+      // "Hoje" continua pedindo o hoje do servidor nas próximas recargas; uma data digitada é mantida
+      // (a aplicada pode diferir da pedida, então repetimos o que o servidor usou — D174).
+      if (data !== null) dataSolicitada.current = resposta.data;
       if (primeiraCargaSaldos.current) {
         primeiraCargaSaldos.current = false;
-        // Só preenche o campo se o usuário não digitou enquanto a primeira carga corria (D174).
-        atualizarCampo = dataDigitada.current === null;
+        // Só preenche o campo se o usuário não tocou nele — data parcial também emite `null` (D65).
+        atualizarCampo = !dataTocada.current;
       }
       if (atualizarCampo) {
-        dataDigitada.current = resposta.data;
         setDataReferencia(resposta.data);
       }
       setSaldosCarregando(false);
@@ -204,9 +204,8 @@ export default function ContasScreen() {
       const problema = problemaDe(e);
       const mensagemCampo = problema.campos.data ?? null;
       setSaldos(null);
-      // Com `errors[data]`, o texto específico fica no campo (sem duplicar no card) e o card diz o contexto.
-      setErroSaldos(mensagemCampo
-        ? `Não foi possível carregar os saldos. ${problema.mensagem}` : problema.mensagem);
+      // Com `errors[data]`, a frase específica fica só no campo; o card mostra o contexto genérico (D67).
+      setErroSaldos(mensagemCampo ? 'Não foi possível carregar os saldos.' : problema.mensagem);
       setErroSaldosCampo(mensagemCampo);
       setSaldosCarregando(false);
       if (statusDe(e) === 401) expire(token);
@@ -241,7 +240,7 @@ export default function ContasScreen() {
     dataSolicitada.current = null;
     incluirArquivadasRef.current = false;
     primeiraCargaSaldos.current = true;
-    dataDigitada.current = null;
+    dataTocada.current = false;
     setSaldos(null);
     setSaldosCarregando(true);
     setErroSaldos(null);
@@ -312,7 +311,8 @@ export default function ContasScreen() {
   }
 
   function alterarDataReferencia(valor: string | null) {
-    dataDigitada.current = valor;
+    // Toque marcado independentemente do valor: data parcial/vazia também emite `null` (D65).
+    dataTocada.current = true;
     setDataReferencia(valor);
     // A mensagem de `errors[data]` vale para a tentativa anterior; digitar de novo limpa o campo.
     setErroSaldosCampo(null);
@@ -458,8 +458,10 @@ export default function ContasScreen() {
   const ativas = contas.filter(conta => !conta.arquivada);
   const arquivadas = contas.filter(conta => conta.arquivada);
   const moeda = normalizarMoeda(editando?.moeda ?? contas[0]?.moeda ?? 'BRL');
+  // Enquanto uma nova consulta corre, não mostra o valor da data anterior na linha da conta (D68): os
+  // totais já somem no card e a linha seguiria com um número de outro período.
   const saldosPorConta = new Map<number, ContaSaldo>(
-    (saldos?.contas ?? []).map(item => [item.contaId, item]));
+    (!saldosCarregando && saldos ? saldos.contas : []).map(item => [item.contaId, item]));
 
   return <Screen title="Contas" eyebrow="FINANÇAS" subtitle="Onde o seu dinheiro fica."
     headerExtra={<ModuloSeletor />}

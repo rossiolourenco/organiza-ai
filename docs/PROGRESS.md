@@ -40,6 +40,7 @@ _Última atualização: 2026-12-01_
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T05-mobile (rodada 1): toque no campo da data (inclusive parcial) preservado na primeira resposta; "Hoje" volta a omitir `data` nas recargas pós-escrita/"Atualizar" (virada do dia) e "Ver saldo" mantém a data aplicada; `errors[data]` só no campo e card com contexto genérico; saldo por conta oculto enquanto uma nova consulta corre (sem valor de outro período na linha); 6 testes novos e gate **36 suítes / 425 testes** | `docs/auto/DECISOES-F1.md` (D65–D69) |
 | 2026-12-01 | F1-T05-mobile: card de **Saldos** na tela de Contas (sem rota/aba nova) consumindo `GET /api/financas/saldos` numa leitura estrita do §8 (moeda ISO, `hoje`/`data` de calendário, `contaId` seguro/positivo, centavos inteiros seguros, `tipo`/`arquivada`/`dataSaldoInicial`); primeira carga **sem `data`** e campo com o `hoje` do servidor, "Hoje" reconsulta sem `data`, "Ver saldo" aplica a data digitada; valores/totais **literais do servidor** (nunca somados; total incoerente com as linhas continua exibido) e `—` só para valor/moeda fora do contrato; `incluirArquivadas` sob demanda (RN-015); `errors[data]` no campo, erro dos saldos independente da lista com retry próprio; recarga pós-escrita/pull/"Atualizar" com a data pedida; 401 no `expire`; storage zero | `docs/auto/DECISOES-F1.md` (D57–D64), spec `F1-T05` §8/§13 |
 | 2026-12-01 | F1-T04-mobile: modo **Transferência** no formulário da aba Lançamentos (a aba "+" segue com F1-T09); as duas pernas viram **uma linha neutra** (`Origem → Destino`, valor sem sinal) com estado `completa`/`parcial`/`divergente` e ações só no par completo; `POST/PUT/DELETE` por `grupoId` (UUID validado antes do `fetch`), `Idempotency-Key` só no POST e `versao` das duas pernas no PUT; resposta validada (`lerTransferencia`); `TRANSFERENCIA` deixa de falhar fechada e só `AJUSTE` continua até F1-T07; mesma conta local + 422 no `contaDestinoId`, aviso de moedas diferentes, contas arquivadas só na edição, 409/404/401/429 e storage zero | `docs/auto/DECISOES-F1.md` (D46–D52), spec `F1-T04` §8/§9 |
 | 2026-12-01 | F1-T03-mobile (rodada 1): campos bloqueados durante o envio (achado médio); `Idempotency-Key` por sessão do formulário (limpa ao fechar/abrir em Lançamentos, Contas e Categorias, mantendo o reuso na retentativa); pull-to-refresh desabilitado com formulário aberto; erro tipado/mensagem própria de falha fechada para `TRANSFERENCIA`/`AJUSTE` com a flag `app.modulos.financas.habilitado=false` até F1-T04/T07-mobile; RA8 corrigido (descrição/observação também na criação); lista sem virtualização como dívida da F1-T06-mobile | `docs/auto/DECISOES-F1.md` (D41–D45), `docs/financas/THREAT-MODEL-MOBILE.md` |
@@ -174,6 +175,11 @@ _Última atualização: 2026-12-01_
   419 testes, typecheck, lint e export Web/iOS/Android); commit local na `fase/F1`, sem push. Nenhum teste
   existente foi alterado/desativado (os mocks de `contas.test.tsx`/`financas.test.tsx` só passaram a responder a
   nova leitura com um corpo vazio válido).
+- F1-T05-mobile (rodada 1 de revisão/auditoria, 2026-12-01): toque no campo da data (inclusive parcial) preservado
+  na primeira resposta (D65); "Hoje" deixou de fixar a data nas recargas — pós-escrita/"Atualizar" voltam a omitir
+  `data` (virada do dia), enquanto "Ver saldo" mantém a data aplicada (D66); `errors[data]` só no campo, com o card
+  em contexto genérico (D67); saldo por conta oculto enquanto uma nova consulta corre (D68). 6 testes novos (36
+  suítes / **425 testes**), typecheck, lint e `npm run verify` full verdes; nenhum status do threat model mudou.
 - F1-T05-mobile (RA8): a captura de tela/app switcher passa a expor também **saldo realizado/previsto por conta e
   os dois totais** na tela de Contas; risco segue **aceito** (média), sem dependência nova, revisão em F2/F1-T10.
 - F1-T05-mobile: resposta de saldos fora do contrato vira erro com "Tentar novamente os saldos" (não `—`); o `—` é
@@ -273,6 +279,8 @@ _Última atualização: 2026-12-01_
   `tests/{saldos,saldos-dominio,financas-saldos-servico}.test.*` (22) e os mocks de `contas.test.tsx`/
   `financas.test.tsx` passaram a responder a nova leitura com um corpo vazio válido; nenhuma asserção existente
   foi alterada. Gate `npm run verify` full verde em 2026-12-01: **36 suítes / 419 testes**. Decisões D57–D64.
+  Rodada 1 de revisão: **425 testes** (6 novos em `tests/saldos.test.tsx`) e D65–D69 (data parcial, "Hoje" sem
+  `data` nas recargas, `errors[data]` só no campo, valor por conta oculto durante a consulta).
 - F1-T05-mobile (próximas): a resposta de saldos é validada estritamente (resposta fora do contrato → erro com
   retry, não `—`); o `—` é defesa do formatador. A borda do total com perna arquivada e a medição de p95 do
   endpoint seguem com a F1-T08; `data`/`incluirArquivadas` vivem só no estado da tela (sem URL), como no web.

@@ -64,14 +64,16 @@
   escrita nova. **Nenhum item promovido**: M4 continua `Mitigado` (a rota é somente leitura, sem `Idempotency-Key`);
   M1/M2/M3 ganham a leitura na evidência (401 nos saldos chama `expire`, storage zero, request sem `espacoId`/
   `usuarioId`). A tela passa a exibir **saldo realizado/previsto por conta e os dois totais do servidor** — M5/SM8/
-  **RA8 ampliados**, sem mudar a decisão (aceito, média) nem adicionar dependência. Evidência: `npm run verify`
-  **full verde** em 2026-12-01 — **36 suítes / 419 testes** (397 da F1-T04 + 22 novos: 2 de domínio/formação, 9 de
-  serviço e 11 da tela), typecheck, lint e export Web/iOS/Android. Nenhum arquivo do web editado.
+  **RA8 ampliados**, sem mudar a decisão (aceito, média) nem adicionar dependência. Rodada 1: data digitada
+  (inclusive parcial) preservada, "Hoje" sem `data` em toda recarga, `errors[data]` sem duplicação e valor por conta
+  oculto durante nova consulta (D65–D68). Evidência: `npm run verify` **full verde** em 2026-12-01 — **36 suítes /
+  425 testes** (397 da F1-T04 + 28 novos: 2 de domínio/formatação, 9 de serviço, 17 da tela), typecheck, lint e
+  export Web/iOS/Android. Nenhum arquivo do web editado.
 - **Evidência do gate (F0):** `npm run verify` **full verde** em 2026-11-29 nesta sub-tarefa — **21 suítes / 172
   testes**, typecheck, lint e export Web/Android/iOS. A entrega da F0 é **somente documentação**. As revisões
   **F1-T01-mobile** (**24 suítes / 223 testes**), **F1-T02-mobile** (**27 suítes / 280 testes**),
   **F1-T03-mobile** (**30 suítes / 349 testes**), **F1-T04-mobile** (**33 suítes / 397 testes**) e
-  **F1-T05-mobile** (**36 suítes / 419 testes**) repetem o gate full em 2026-12-01 com as telas financeiras de
+  **F1-T05-mobile** (**36 suítes / 425 testes**) repetem o gate full em 2026-12-01 com as telas financeiras de
   Contas (com saldos), Categorias, Lançamentos e Transferências.
 - **Como ler o status (mesmo vocabulário do documento web):**
   - `Mitigado` = implementado e provado no gate local;
@@ -298,10 +300,10 @@ sem mudar a decisão.
     saldo" aplica a data digitada, toggle de arquivadas sob demanda (RN-015), realizado/previsto por conta na
     linha e os **dois totais do servidor** no card (sem soma no cliente), `errors[data]` no campo, erro
     independente da lista com retry próprio, recarga pós-escrita/pull/"Atualizar", 401 → `expire` e storage zero.
-    Evidência nas linhas de M1/M2/M3/M5/SM8/SM10 e em `docs/auto/DECISOES-F1.md` (D57–D64). **Limitações:**
-    filtros/paginação são F1-T06; dashboard/medição de p95 e a borda do total com perna arquivada são F1-T08;
-    ajuste é F1-T07; resposta fora do contrato vira erro com retry (o `—` fica como defesa do formatador);
-    validação visual/leitor de tela em aparelho físico continua com o dono.
+    Evidência nas linhas de M1/M2/M3/M5/SM8/SM10 e em `docs/auto/DECISOES-F1.md` (D57–D64; rodada 1 D65–D69).
+    **Limitações:** filtros/paginação são F1-T06; dashboard/medição de p95 e a borda do total com perna arquivada
+    são F1-T08; ajuste é F1-T07; resposta fora do contrato vira erro com retry (o `—` fica como defesa do
+    formatador); validação visual/leitor de tela em aparelho físico continua com o dono.
 
 ## 6. Assinatura
 
@@ -351,12 +353,14 @@ versão corrigida após a auditoria da rodada 1.**
   leitura, sem `Idempotency-Key`); M1/M2/M3 ganham a leitura na evidência (401 nos saldos → `expire`, storage zero,
   request sem id de espaço/usuário). A decisão de screenshot (RA8) não muda, mas o **escopo** foi ampliado ao
   **saldo realizado/previsto por conta e aos dois totais** do card. A primeira carga omite `data` e o campo recebe
-  o `hoje` do servidor (RN-080); os totais são literais do corpo, sem soma no cliente (D58). Evidência: gate full
-  verde — 36 suítes/419 testes; testes citados em M1/M2/M3/M5/SM8/SM10; decisões D57–D64.
+  o `hoje` do servidor (RN-080); os totais são literais do corpo, sem soma no cliente (D58). Rodada 1: digitação
+  (inclusive parcial) preservada, "Hoje" sem `data` em toda recarga, `errors[data]` só no campo e valor por conta
+  oculto durante a consulta (D65–D68), sem mudança de status. Evidência: gate full verde — 36 suítes/425 testes;
+  testes citados em M1/M2/M3/M5/SM8/SM10; decisões D57–D69.
 - **O que esta assinatura cobre:** a seção 8 do threat model do módulo (M1–M10) revisada contra o código e os testes
   do app; as ameaças/riscos descobertos na F0 (SM1–SM14); os riscos aceitos R14 e RA1–RA8; as telas financeiras de
   Contas (com saldos), Categorias, Lançamentos e Transferências e a evidência de gate da revisão F1
-  (36 suítes/419 testes). Ela declara o que o app **já controla**, o que está **parcial** e o que depende de fase.
+  (36 suítes/425 testes). Ela declara o que o app **já controla**, o que está **parcial** e o que depende de fase.
 - **O que esta assinatura não cobre:** o documento web §8 **continua marcado como pendente** de revisão/assinatura
   até o dono linkar este arquivo; nenhum arquivo do `organiza-ai-web` foi editado. Não cobre as demais telas
   financeiras (F1-T06/T07, F2+), anexos/notificações (F2), exportação/importação (F3), IA/Open Finance (F4),
@@ -365,7 +369,8 @@ versão corrigida após a auditoria da rodada 1.**
 - **Decisão registrada:** `docs/auto/DECISOES-F0.md` — seção F0-T09-mobile (D60–D70) e "Correções da auditoria da
   F0-T09-mobile" (D67–D70); `docs/auto/DECISOES-F1.md` — F1-T01-mobile (D1–D9, correções D10–D17), F1-T02-mobile
   (D18–D27, correções D28–D33), F1-T03-mobile (D34–D40, correções D41–D45), F1-T04-mobile (D46–D52) e
-  F1-T05-mobile (D57–D64). Os commits locais seguem o `npm run verify` full verde, na branch `fase/F1`; sem push.
+  F1-T05-mobile (D57–D64, rodada 1 D65–D69). Os commits locais seguem o `npm run verify` full verde, na branch
+  `fase/F1`; sem push.
 - **Revisores:** o `reviewer` e o `security-auditor` são chamados pelo orquestrador depois desta entrega (modo
   Desktop, etapa pulada pelo executor).
 
