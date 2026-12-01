@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import Feather from '@expo/vector-icons/Feather';
 import {
   Badge, Button, Confirm, EmptyState, ErrorState, IconButton, Label, LoadingSkeleton, PremiumCard,
   Row, Screen, SectionHeader,
@@ -7,23 +8,34 @@ import {
 import { useAuth } from '../../state/AuthProvider';
 import { ApiError, isNetworkError } from '../../services/api';
 import {
-  atualizarLancamento, atualizarTransferencia, criarLancamento, criarTransferencia,
-  excluirLancamento, excluirTransferencia, LancamentoNaoSuportadoError, listarCategorias,
-  listarContas, listarLancamentos,
+  acoesEmLote, atualizarLancamento, atualizarTransferencia, consultarLancamentos, criarLancamento,
+  criarTransferencia, excluirLancamento, excluirTransferencia, LancamentoNaoSuportadoError,
+  listarCategorias, listarContas,
 } from '../../services/financas';
 import {
-  CategoriaFinanceira, ContaFinanceira, LancamentoFinanceiro, LancamentoFinanceiroCriacao,
-  ROTULOS_TIPO_LANCAMENTO, TransferenciaCriacao,
+  AcaoLoteLancamento, CategoriaFinanceira, ContaFinanceira, FiltrosLancamentos,
+  LancamentoFinanceiro, LancamentoFinanceiroCriacao, ROTULOS_TIPO_LANCAMENTO, TransferenciaCriacao,
 } from '../../types/financas';
-import { formatarDataApi } from '../../domain/financas/data';
+import { dataHojeApi, formatarDataApi } from '../../domain/financas/data';
 import { caminhoCategoria } from '../../domain/financas/lancamentos';
 import {
   agruparLancamentos, TransferenciaConsolidada,
 } from '../../domain/financas/transferencias';
 import { formatarCentavos, moedaValida } from '../../domain/financas/dinheiro';
 import { chaveIdempotencia } from '../../domain/financas/idempotencia';
-import { ErroDeFormulario, traduzirErroDeTransporte } from '../../domain/financas/problema-api';
+import {
+  ErroDeFormulario, traduzirErroDeTransporte,
+} from '../../domain/financas/problema-api';
+import {
+  FILTROS_VAZIOS, filtrosAtivos, resumoDosFiltros,
+} from '../../domain/financas/consulta-lancamentos';
+import {
+  itensDoLote, MAX_ITENS_LOTE, naturezaDaSelecao, selecionarTodos,
+} from '../../domain/financas/lote-lancamentos';
 import { tokens, useTheme } from '../../theme/ThemeProvider';
+import { FiltrosLancamentosSheet } from './FiltrosLancamentosSheet';
+import { CategoriaLoteSheet } from './CategoriaLoteSheet';
+import { HistoricoLancamentoScreen } from './HistoricoLancamentoScreen';
 import { LancamentoFormulario } from './LancamentoFormulario';
 import { ModuloSeletor } from './ModuloSeletor';
 
@@ -68,11 +80,16 @@ function valorFormatado(lancamento: LancamentoFinanceiro): string {
   }
 }
 
-function LinhaLancamento({ lancamento, contas, categorias, bloqueado, onEditar, onExcluir }: {
+function LinhaLancamento({ lancamento, contas, categorias, bloqueado, selecionando, selecionado,
+  onSelecionar, onHistorico, onEditar, onExcluir }: {
   lancamento: LancamentoFinanceiro;
   contas: ContaFinanceira[];
   categorias: CategoriaFinanceira[];
   bloqueado: boolean;
+  selecionando: boolean;
+  selecionado: boolean;
+  onSelecionar: (lancamento: LancamentoFinanceiro) => void;
+  onHistorico: (lancamento: LancamentoFinanceiro) => void;
   onEditar: (lancamento: LancamentoFinanceiro) => void;
   onExcluir: (lancamento: LancamentoFinanceiro) => void;
 }) {
@@ -103,10 +120,21 @@ function LinhaLancamento({ lancamento, contas, categorias, bloqueado, onEditar, 
         ? colors.success : colors.text }}>{valorFormatado(lancamento)}</Label>
     </Row>
     <Row>
-      <IconButton icon="edit-2" label={`Editar lançamento ${descricao}`} disabled={bloqueado}
+      {selecionando ? <Pressable accessibilityRole="checkbox"
+        accessibilityLabel={`Selecionar lançamento ${descricao}`}
+        accessibilityState={{ checked: selecionado, disabled: bloqueado }}
+        disabled={bloqueado} onPress={() => onSelecionar(lancamento)}
+        style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 14, alignItems: 'center',
+          justifyContent: 'center', opacity: bloqueado ? 0.5 : pressed ? 0.75 : 1 })}>
+        <Feather name={selecionado ? 'check-square' : 'square'} size={20}
+          color={selecionado ? colors.primary : colors.muted} />
+      </Pressable> : null}
+      <IconButton icon="edit-2" label={`Editar lançamento ${descricao}`} disabled={bloqueado || selecionando}
         onPress={() => onEditar(lancamento)} />
+      <IconButton icon="clock" label={`Histórico do lançamento ${descricao}`}
+        disabled={bloqueado || selecionando} onPress={() => onHistorico(lancamento)} />
       <IconButton icon="trash-2" tone="danger" label={`Excluir lançamento ${descricao}`}
-        disabled={bloqueado} onPress={() => onExcluir(lancamento)} />
+        disabled={bloqueado || selecionando} onPress={() => onExcluir(lancamento)} />
     </Row>
   </PremiumCard>;
 }
@@ -134,17 +162,41 @@ type AlvoExclusao =
   | { tipo: 'LANCAMENTO'; lancamento: LancamentoFinanceiro }
   | { tipo: 'TRANSFERENCIA'; transferencia: TransferenciaConsolidada };
 
+/** Alvo do histórico: o lançamento simples ou a perna carregada da transferência (só com id). */
+interface AlvoHistorico {
+  id: number;
+  descricao: string;
+}
+
+function mensagemDoLote(acao: AcaoLoteLancamento, afetados: number): string {
+  const quantidade = afetados === 1 ? '1 lançamento' : `${afetados} lançamentos`;
+  switch (acao) {
+    case 'MARCAR_PAGO':
+      return `${quantidade} ${afetados === 1 ? 'marcado' : 'marcados'} como pago.`;
+    case 'MARCAR_PENDENTE':
+      return `${quantidade} ${afetados === 1 ? 'marcado' : 'marcados'} como pendente.`;
+    case 'MUDAR_CATEGORIA':
+      return `${quantidade} com a categoria atualizada.`;
+    default:
+      return `${quantidade} ${afetados === 1 ? 'excluído' : 'excluídos'}.`;
+  }
+}
+
 /**
  * Linha única de uma transferência (F1-T04/RF-03).
  *
  * Mostra `Origem → Destino`, valor sem sinal e status por `pagoEm`; o par `completa` é editável/excluível
  * e o `parcial`/`divergente` fica somente leitura com o motivo explícito — o cliente nunca escolhe uma
- * perna/versão nem recalcula o valor (D134/D143 do web).
+ * perna/versão nem recalcula o valor (D134/D143 do web). A transferência **não** entra no lote: a unidade é o
+ * par, editado/excluído pela rota própria (D198).
  */
-function LinhaTransferencia({ transferencia, contas, bloqueado, onEditar, onExcluir }: {
+function LinhaTransferencia({ transferencia, contas, bloqueado, selecionando, onHistorico, onEditar,
+  onExcluir }: {
   transferencia: TransferenciaConsolidada;
   contas: ContaFinanceira[];
   bloqueado: boolean;
+  selecionando: boolean;
+  onHistorico: (transferencia: TransferenciaConsolidada) => void;
   onEditar: (transferencia: TransferenciaConsolidada) => void;
   onExcluir: (transferencia: TransferenciaConsolidada) => void;
 }) {
@@ -159,6 +211,7 @@ function LinhaTransferencia({ transferencia, contas, bloqueado, onEditar, onExcl
   const completa = transferencia.estado === 'completa';
   const rotulo = `${descricao} (${nomeOrigem} → ${nomeDestino}, ${data})`;
   const contaArquivada = !!origem?.arquivada || !!destino?.arquivada;
+  const temPerna = transferencia.pernaSaidaId !== null || transferencia.pernaEntradaId !== null;
   return <PremiumCard style={{ gap: tokens.space.sm }}>
     <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap', alignItems: 'flex-start' }}>
       <View style={{ flex: 1, gap: 2 }}>
@@ -189,23 +242,25 @@ function LinhaTransferencia({ transferencia, contas, bloqueado, onEditar, onExcl
     </Row>
     <Row>
       <IconButton icon="edit-2" label={`Editar transferência ${rotulo}`}
-        disabled={bloqueado || !completa} onPress={() => onEditar(transferencia)} />
+        disabled={bloqueado || selecionando || !completa} onPress={() => onEditar(transferencia)} />
+      <IconButton icon="clock" label={`Histórico da transferência ${rotulo}`}
+        disabled={bloqueado || selecionando || !temPerna} onPress={() => onHistorico(transferencia)} />
       <IconButton icon="trash-2" tone="danger" label={`Excluir transferência ${rotulo}`}
-        disabled={bloqueado || !completa} onPress={() => onExcluir(transferencia)} />
+        disabled={bloqueado || selecionando || !completa} onPress={() => onExcluir(transferencia)} />
     </Row>
   </PremiumCard>;
 }
 
 /**
- * Lançamentos financeiros no app (F1-T03/F1-T04, contrato §8).
+ * Lançamentos financeiros no app (F1-T03/F1-T04/F1-T06, contrato §8).
  *
- * Carrega em conjunto lançamentos + contas + categorias (com `incluirArquivadas=true`), lista na
- * **ordem do servidor** (`data desc`, `id desc`) sem reordenar/filtrar/somar, consolida as duas pernas de
- * uma transferência em **uma linha neutra**, cria lançamento comum ou transferência com
- * `Idempotency-Key` por envio (RN-100), edita com a `versao` lida (RN-103) e exclui pela unidade
- * (`grupoId` na transferência). É a aba existente da barra (ADR-0003: cinco abas fixas); a consulta
- * filtrada/paginada é da F1-T06 e não é usada aqui. Nenhum valor financeiro é calculado ou persistido
- * no aparelho.
+ * A lista usa **`GET /lancamentos/consulta`** (cursor keyset, `limite` 50, filtros e "Carregar mais"), em uma
+ * `FlatList` virtualizada; pull-to-refresh recarrega a primeira página. Os filtros ficam em bottom sheet e só
+ * existem no estado da tela (o texto de busca nunca vai para storage). A seleção opera **lançamentos simples** com
+ * `{id, versao}` e as quatro ações atômicas do lote, sem `Idempotency-Key`; transferência é uma unidade em par e
+ * fica fora (D198). O histórico abre em tela própria, por lançamento/perna, sem IP/UA. Lançamentos + contas +
+ * categorias são carregados em conjunto; cria/edita com `Idempotency-Key`/`versao` como antes. Nenhum valor
+ * financeiro é calculado, somado ou persistido no aparelho.
  */
 export default function LancamentosScreen() {
   const { session, expire } = useAuth();
@@ -215,9 +270,16 @@ export default function LancamentosScreen() {
   const token = session?.token;
 
   const [lancamentos, setLancamentos] = useState<LancamentoFinanceiro[]>([]);
+  const [proximoCursor, setProximoCursor] = useState<string | null>(null);
+  const [temMais, setTemMais] = useState(false);
   const [contas, setContas] = useState<ContaFinanceira[]>([]);
   const [categorias, setCategorias] = useState<CategoriaFinanceira[]>([]);
+  const [filtros, setFiltros] = useState<FiltrosLancamentos>(FILTROS_VAZIOS);
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  const [filtrosChave, setFiltrosChave] = useState(0);
+  const [errosFiltros, setErrosFiltros] = useState<Record<string, string>>({});
   const [carregando, setCarregando] = useState(true);
+  const [carregandoMais, setCarregandoMais] = useState(false);
   const [erroCarga, setErroCarga] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [errosCampo, setErrosCampo] = useState<Record<string, string>>({});
@@ -230,15 +292,28 @@ export default function LancamentosScreen() {
   const [editandoTransferencia, setEditandoTransferencia] =
     useState<TransferenciaConsolidada | null>(null);
   const [confirmando, setConfirmando] = useState<AlvoExclusao | null>(null);
+  const [historico, setHistorico] = useState<AlvoHistorico | null>(null);
   const [esperaSegundos, setEsperaSegundos] = useState<number | null>(null);
+
+  const [selecionando, setSelecionando] = useState(false);
+  const [selecionados, setSelecionados] = useState<Set<number>>(() => new Set());
+  const [avisoSelecao, setAvisoSelecao] = useState<string | null>(null);
+  const [enviandoLote, setEnviandoLote] = useState(false);
+  const [categoriaLoteAberta, setCategoriaLoteAberta] = useState(false);
+  const [errosCategoriaLote, setErrosCategoriaLote] = useState<Record<string, string>>({});
+  const [confirmandoLote, setConfirmandoLote] = useState(false);
 
   const geracao = useRef(0);
   const montado = useRef(true);
   const timerEspera = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Trava síncrona do envio: dois toques no mesmo frame não disparam duas criações. */
   const enviando = useRef(false);
-  /** Trava síncrona das ações da lista (excluir) contra duplo toque. */
+  /** Trava síncrona das ações da lista (excluir/filtros) contra duplo toque. */
   const acaoEmVoo = useRef(false);
+  /** Trava síncrona do lote: um envio por vez. */
+  const loteEmVoo = useRef(false);
+  /** Trava síncrona do "Carregar mais" (o cursor só avança com a resposta). */
+  const maisEmVoo = useRef(false);
   /** Chave pendente do envio: reusa na retentativa do mesmo payload e renova ao mudar os dados. */
   const chavePendente = useRef<{ chave: string; impressao: string } | null>(null);
 
@@ -250,28 +325,44 @@ export default function LancamentosScreen() {
     };
   }, []);
 
-  const carregar = useCallback(async (preservarMensagem = false) => {
-    if (!server || !token) { setCarregando(false); return; }
+  const carregar = useCallback(async (
+    filtrosAtuais: FiltrosLancamentos,
+    preservarMensagem = false,
+  ): Promise<{ erro: ErroDeFormulario | null; status: number }> => {
+    if (!server || !token) { setCarregando(false); return { erro: null, status: 0 }; }
     const atual = ++geracao.current;
+    maisEmVoo.current = false;
     setCarregando(true);
+    setCarregandoMais(false);
     if (!preservarMensagem) { setErro(null); setErroCarga(null); }
     try {
-      // Carga conjunta (D108 do web): sem uma das listas o formulário não teria os selects completos;
-      // qualquer falha vira um único erro com "Tentar novamente".
-      const [lista, listaContas, listaCategorias] = await Promise.all([
-        listarLancamentos(server, token),
+      // Carga conjunta (D108 do web): a consulta + os selects completos do formulário. A consulta falha em
+      // qualquer item fora do contrato; contas/categorias resolvem nomes do histórico e do filtro.
+      const [consulta, listaContas, listaCategorias] = await Promise.all([
+        consultarLancamentos(server, token, filtrosAtuais),
         listarContas(server, token, true),
         listarCategorias(server, token, true),
       ]);
-      if (atual !== geracao.current || !montado.current) return;
-      setLancamentos(lista);
+      if (atual !== geracao.current || !montado.current) return { erro: null, status: 0 };
+      setLancamentos(consulta.itens);
+      setProximoCursor(consulta.proximoCursor);
+      setTemMais(consulta.temMais);
       setContas(listaContas);
       setCategorias(listaCategorias);
       setErroCarga(null);
+      // Uma recarga relê a versão dos itens: a seleção guardada não vale mais (RN-103/D199).
+      setSelecionando(false);
+      setSelecionados(new Set());
+      setAvisoSelecao(null);
+      return { erro: null, status: 0 };
     } catch (e) {
-      if (atual !== geracao.current || !montado.current) return;
-      setErroCarga(problemaDe(e).mensagem);
-      if (statusDe(e) === 401) expire(token);
+      if (atual !== geracao.current || !montado.current) return { erro: null, status: statusDe(e) };
+      const problema = problemaDe(e);
+      setErroCarga(problema.mensagem);
+      if (statusDe(e) === 401) {
+        if (token) expire(token);
+      }
+      return { erro: problema, status: statusDe(e) };
     } finally {
       if (atual === geracao.current && montado.current) setCarregando(false);
     }
@@ -284,6 +375,8 @@ export default function LancamentosScreen() {
     chavePendente.current = null;
     enviando.current = false;
     acaoEmVoo.current = false;
+    loteEmVoo.current = false;
+    maisEmVoo.current = false;
     if (timerEspera.current) {
       clearTimeout(timerEspera.current);
       timerEspera.current = null;
@@ -291,23 +384,46 @@ export default function LancamentosScreen() {
     setConfirmando(null);
     setEsperaSegundos(null);
     setLancamentos([]);
+    setProximoCursor(null);
+    setTemMais(false);
     setContas([]);
     setCategorias([]);
+    setFiltros(FILTROS_VAZIOS);
+    setFiltrosAbertos(false);
+    setErrosFiltros({});
     setFormAberto(false);
     setEditando(null);
     setEditandoTransferencia(null);
+    setHistorico(null);
+    setSelecionando(false);
+    setSelecionados(new Set());
+    setAvisoSelecao(null);
+    setCategoriaLoteAberta(false);
+    setErrosCategoriaLote({});
+    setConfirmandoLote(false);
     setErro(null);
     setErroCarga(null);
     setFeedback(null);
-    void carregar();
+    void carregar(FILTROS_VAZIOS);
   }, [carregar]);
 
-  const acoesBloqueadas = salvando || ocupado || carregando || esperaSegundos !== null;
+  const acoesBloqueadas = salvando || ocupado || enviandoLote || carregando
+    || esperaSegundos !== null;
 
   function limparMensagens() {
     setErro(null);
     setErrosCampo({});
     setFeedback(null);
+  }
+
+  function fecharFormulario() {
+    // A chave vale só para a sessão do formulário aberta: fechar/abrir de novo renova o envio, mesmo
+    // com payload idêntico (D42). A retentativa sem fechar continua reusando a mesma chave.
+    chavePendente.current = null;
+    setEditando(null);
+    setEditandoTransferencia(null);
+    setFormAberto(false);
+    setFormChave(chave => chave + 1);
   }
 
   function abrirNova() {
@@ -321,7 +437,7 @@ export default function LancamentosScreen() {
   }
 
   function abrirEdicao(lancamento: LancamentoFinanceiro) {
-    if (acoesBloqueadas || erroCarga) return;
+    if (acoesBloqueadas || erroCarga || selecionando) return;
     chavePendente.current = null;
     limparMensagens();
     setEditandoTransferencia(null);
@@ -331,7 +447,7 @@ export default function LancamentosScreen() {
   }
 
   function abrirEdicaoTransferencia(transferencia: TransferenciaConsolidada) {
-    if (acoesBloqueadas || erroCarga) return;
+    if (acoesBloqueadas || erroCarga || selecionando) return;
     // Só o par canônico e com grupo conhecido é editável; os demais já vêm com a ação desabilitada.
     if (transferencia.estado !== 'completa' || !transferencia.grupoId) return;
     chavePendente.current = null;
@@ -342,14 +458,10 @@ export default function LancamentosScreen() {
     setFormChave(chave => chave + 1);
   }
 
-  function fecharFormulario() {
-    // A chave vale só para a sessão do formulário aberta: fechar/abrir de novo renova o envio, mesmo
-    // com payload idêntico (D42). A retentativa sem fechar continua reusando a mesma chave.
-    chavePendente.current = null;
-    setEditando(null);
-    setEditandoTransferencia(null);
-    setFormAberto(false);
-    setFormChave(chave => chave + 1);
+  function abrirHistorico(id: number, descricao: string) {
+    if (acoesBloqueadas || formAberto) return;
+    // O histórico é uma tela própria dentro da aba; o id é o da perna/lançamento carregado (nunca de URL).
+    setHistorico({ id, descricao });
   }
 
   function chaveDoEnvio(dados: LancamentoFinanceiroCriacao | TransferenciaCriacao): string {
@@ -403,7 +515,7 @@ export default function LancamentosScreen() {
     // formulário e a chave são preservados para a retentativa.
     if (ehEdicao && (status === 409 || status === 404)) {
       fecharFormulario();
-      void carregar(true);
+      void carregar(filtros, true);
     }
 
     if (status === 429 && e instanceof ApiError && e.retryAfterSegundos !== null) {
@@ -432,7 +544,7 @@ export default function LancamentosScreen() {
     }
     if (status === 409 || status === 404) {
       removerEdicaoSeFor(lancamentoId);
-      void carregar(true);
+      void carregar(filtros, true);
     }
     if (status === 429 && e instanceof ApiError && e.retryAfterSegundos !== null) {
       iniciarEspera(e.retryAfterSegundos);
@@ -452,7 +564,7 @@ export default function LancamentosScreen() {
     }
     if (status === 409 || status === 404) {
       removerEdicaoTransferenciaSeFor(grupoId);
-      void carregar(true);
+      void carregar(filtros, true);
     }
     if (status === 429 && e instanceof ApiError && e.retryAfterSegundos !== null) {
       iniciarEspera(e.retryAfterSegundos);
@@ -476,7 +588,7 @@ export default function LancamentosScreen() {
       }
       chavePendente.current = null;
       fecharFormulario();
-      await carregar();
+      await carregar(filtros);
     } catch (e) {
       tratarErroDeEscrita(e, !!edicao);
     } finally {
@@ -503,7 +615,7 @@ export default function LancamentosScreen() {
       }
       chavePendente.current = null;
       fecharFormulario();
-      await carregar();
+      await carregar(filtros);
     } catch (e) {
       tratarErroDeEscrita(e, !!edicao);
     } finally {
@@ -521,7 +633,7 @@ export default function LancamentosScreen() {
       await excluirLancamento(server, token, lancamento.id);
       setFeedback(mensagem);
       removerEdicaoSeFor(lancamento.id);
-      await carregar(true);
+      await carregar(filtros, true);
     } catch (e) {
       tratarErroDeAcao(e, lancamento.id);
     } finally {
@@ -547,7 +659,7 @@ export default function LancamentosScreen() {
       await excluirTransferencia(server, token, grupoId);
       setFeedback(mensagem);
       removerEdicaoTransferenciaSeFor(grupoId);
-      await carregar(true);
+      await carregar(filtros, true);
     } catch (e) {
       tratarErroDeAcaoTransferencia(e, grupoId);
     } finally {
@@ -556,11 +668,205 @@ export default function LancamentosScreen() {
     }
   }
 
+  /** Recarrega a primeira página (sem cursor) com o recorte aplicado; usado após escrita/lote/refresh. */
+  async function recarregarPrimeiraPagina(preservarMensagem = false) {
+    await carregar(filtros, preservarMensagem);
+  }
+
+  async function carregarMais() {
+    if (!server || !token || proximoCursor === null || maisEmVoo.current
+      || carregando || carregandoMais || esperaSegundos !== null) return;
+    maisEmVoo.current = true;
+    const atual = geracao.current;
+    const cursor = proximoCursor;
+    setCarregandoMais(true);
+    setErro(null);
+    try {
+      const consulta = await consultarLancamentos(server, token, filtros, { cursor });
+      if (atual !== geracao.current || !montado.current) return;
+      // Dedupe por id: o keyset não é snapshot e uma linha pode repetir entre páginas (D193).
+      setLancamentos(atuais => {
+        const vistos = new Set(atuais.map(item => item.id));
+        return [...atuais, ...consulta.itens.filter(item => !vistos.has(item.id))];
+      });
+      setProximoCursor(consulta.proximoCursor);
+      setTemMais(consulta.temMais);
+    } catch (e) {
+      if (atual !== geracao.current || !montado.current) return;
+      if (statusDe(e) === 401 && token) {
+        expire(token);
+        return;
+      }
+      setErro(problemaDe(e).mensagem);
+    } finally {
+      maisEmVoo.current = false;
+      if (montado.current) setCarregandoMais(false);
+    }
+  }
+
+  async function aplicarFiltros(novos: FiltrosLancamentos) {
+    if (acoesBloqueadas) return;
+    setSelecionando(false);
+    setSelecionados(new Set());
+    const anteriores = filtros;
+    setFiltros(novos);
+    const resultado = await carregar(novos);
+    // 400 por campo: a lista mantém o recorte anterior (não aplica um filtro inválido) e o sheet mostra o
+    // erro no campo — o usuário corrige e aplica de novo (o servidor continua sendo a autoridade).
+    if (resultado.status === 400 && resultado.erro
+      && Object.keys(resultado.erro.campos).length > 0) {
+      setFiltros(anteriores);
+      setErroCarga(null);
+      setErrosFiltros(resultado.erro.campos);
+      return;
+    }
+    setErrosFiltros({});
+    setFiltrosAbertos(false);
+    setFiltrosChave(chave => chave + 1);
+  }
+
+  function abrirFiltros() {
+    if (acoesBloqueadas || formAberto) return;
+    setErrosFiltros({});
+    setFiltrosChave(chave => chave + 1);
+    setFiltrosAbertos(true);
+  }
+
+  function limparFiltros() {
+    if (acoesBloqueadas) return;
+    void aplicarFiltros(FILTROS_VAZIOS);
+  }
+
+  function limparSelecao() {
+    setSelecionando(false);
+    setSelecionados(new Set());
+    setAvisoSelecao(null);
+  }
+
+  function alternarSelecao(lancamento: LancamentoFinanceiro) {
+    if (acoesBloqueadas) return;
+    if (lancamento.tipo === 'TRANSFERENCIA') return;
+    setAvisoSelecao(null);
+    const proximo = new Set(selecionados);
+    if (proximo.has(lancamento.id)) {
+      proximo.delete(lancamento.id);
+    } else {
+      if (proximo.size >= MAX_ITENS_LOTE) {
+        setAvisoSelecao(`Selecione no máximo ${MAX_ITENS_LOTE} lançamentos por vez.`);
+        return;
+      }
+      proximo.add(lancamento.id);
+    }
+    setSelecionados(proximo);
+  }
+
+  function selecionarTodosCarregados() {
+    if (acoesBloqueadas) return;
+    const linhasAtuais = agruparLancamentos(lancamentos);
+    const { ids, excedeu } = selecionarTodos(linhasAtuais);
+    if (ids.length === 0) {
+      setAvisoSelecao('Nenhum lançamento simples carregado para selecionar.');
+      return;
+    }
+    setSelecionados(new Set(ids));
+    setAvisoSelecao(excedeu
+      ? `Selecionamos os primeiros ${MAX_ITENS_LOTE} lançamentos. Marque o restante em outra ação.`
+      : null);
+  }
+
+  async function executarLote(
+    acao: AcaoLoteLancamento,
+    extras: { pagoEm?: string; categoriaId?: number } = {},
+  ) {
+    if (!server || !token || loteEmVoo.current || acoesBloqueadas) return;
+    const itens = itensDoLote(lancamentos, selecionados);
+    if (itens.length === 0) {
+      setAvisoSelecao('Selecione ao menos um lançamento.');
+      return;
+    }
+    loteEmVoo.current = true;
+    limparMensagens();
+    setAvisoSelecao(null);
+    setErrosCategoriaLote({});
+    setEnviandoLote(true);
+    try {
+      const resposta = await acoesEmLote(server, token, {
+        acao,
+        ...(acao === 'MARCAR_PAGO' ? { pagoEm: extras.pagoEm } : {}),
+        ...(acao === 'MUDAR_CATEGORIA' ? { categoriaId: extras.categoriaId } : {}),
+        itens,
+      });
+      setFeedback(mensagemDoLote(acao, resposta.afetados));
+      limparSelecao();
+      setCategoriaLoteAberta(false);
+      setConfirmandoLote(false);
+      // A resposta só traz `afetados`: recarrega a primeira página para ver as versões novas (D189/D193).
+      await recarregarPrimeiraPagina(true);
+    } catch (e) {
+      const problema = problemaDe(e);
+      const status = statusDe(e);
+      if (status === 401) {
+        chavePendente.current = null;
+        fecharFormulario();
+        limparSelecao();
+        setCategoriaLoteAberta(false);
+        setConfirmandoLote(false);
+        setHistorico(null);
+        setLancamentos([]);
+        setContas([]);
+        setCategorias([]);
+        setProximoCursor(null);
+        setTemMais(false);
+        if (token) expire(token);
+        return;
+      }
+      if (status === 429 && e instanceof ApiError && e.retryAfterSegundos !== null) {
+        // Cota por item (DD-02): mantém a seleção e respeita o Retry-After antes de uma nova tentativa.
+        iniciarEspera(e.retryAfterSegundos);
+        setErro(problema.mensagem);
+        return;
+      }
+      if (status === 409 || status === 404) {
+        // Versão vencida/item inexistente desfaz o lote inteiro: a seleção não pode ser reusada com versões velhas.
+        limparSelecao();
+        setCategoriaLoteAberta(false);
+        setConfirmandoLote(false);
+        await recarregarPrimeiraPagina(true);
+        setErro(problema.mensagem);
+        return;
+      }
+      if (status === 422 && acao === 'MUDAR_CATEGORIA'
+        && Object.keys(problema.campos).length > 0) {
+        // Natureza/categoria: a seleção permanece e o sheet mostra o erro no campo `categoriaId`.
+        setErrosCategoriaLote(problema.campos);
+        setCategoriaLoteAberta(true);
+        setConfirmandoLote(false);
+      } else {
+        setErrosCategoriaLote({});
+        setCategoriaLoteAberta(false);
+        setConfirmandoLote(false);
+      }
+      setErro(problema.mensagem);
+    } finally {
+      loteEmVoo.current = false;
+      if (montado.current) setEnviandoLote(false);
+    }
+  }
+
   if (!session) return null;
+
+  if (historico) {
+    return <HistoricoLancamentoScreen lancamentoId={historico.id}
+      descricao={historico.descricao} onVoltar={() => setHistorico(null)} />;
+  }
 
   const linhas = agruparLancamentos(lancamentos);
   const total = linhas.length;
   const indisponivel = acoesBloqueadas || !!erroCarga;
+  const resumo = resumoDosFiltros(filtros, contas, categorias);
+  const selecionadosItens = lancamentos.filter(item => selecionados.has(item.id));
+  const naturezaSelecao = naturezaDaSelecao(selecionadosItens);
+  const quantidadeSelecionada = selecionados.size;
 
   function nomeDaConta(id: number | null): string {
     const conta = contas.find(item => item.id === id) ?? null;
@@ -580,15 +886,110 @@ export default function LancamentosScreen() {
       + 'Esta ação não pode ser desfeita.';
   }
 
+  function idDaPernaParaHistorico(transferencia: TransferenciaConsolidada): AlvoHistorico | null {
+    const id = transferencia.pernaSaidaId ?? transferencia.pernaEntradaId;
+    if (id === null) return null;
+    return { id, descricao: String(transferencia.descricao) };
+  }
+
   const confirmandoTransferencia = confirmando?.tipo === 'TRANSFERENCIA';
   const tituloExclusao = confirmandoTransferencia ? 'Excluir transferência?' : 'Excluir lançamento?';
   const rotuloConfirmar = confirmandoTransferencia ? 'Excluir transferência' : 'Excluir lançamento';
+  const bloqueioFormulario = acoesBloqueadas || selecionando;
+
+  const cabecalho = <View style={{ gap: tokens.space.md }}>
+    {formAberto ? <LancamentoFormulario key={formChave} lancamento={editando}
+      transferencia={editandoTransferencia}
+      contas={contas} categorias={categorias} salvando={salvando}
+      bloqueado={bloqueioFormulario} esperaSegundos={esperaSegundos}
+      erroGeral={erro} errosCampo={errosCampo}
+      onSalvar={dados => { void salvar(dados); }}
+      onSalvarTransferencia={dados => { void salvarTransferencia(dados); }}
+      onCancelar={fecharFormulario}
+      onEditar={limparMensagens} /> : null}
+
+    {resumo.length > 0 ? <PremiumCard style={{ gap: tokens.space.sm }}>
+      <Label size="caption" weight="semibold" muted>Filtros aplicados</Label>
+      <Row>{resumo.map(parte => <Badge key={parte} title={parte} tone="primary" />)}</Row>
+      <Button title="Limpar filtros aplicados" icon="x" variant="ghost" compact
+        disabled={indisponivel} onPress={limparFiltros} />
+    </PremiumCard> : null}
+
+    {selecionando ? <PremiumCard style={{ gap: tokens.space.sm }} tone="primary">
+      <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
+        <Label weight="bold" style={{ flex: 1 }}>
+          {quantidadeSelecionada === 0 ? 'Selecione lançamentos'
+            : quantidadeSelecionada === 1
+              ? '1 lançamento selecionado' : `${quantidadeSelecionada} lançamentos selecionados`}
+        </Label>
+        <Button title="Cancelar seleção" variant="ghost" compact
+          disabled={acoesBloqueadas} onPress={limparSelecao} />
+      </Row>
+      {avisoSelecao ? <Text accessibilityLiveRegion="polite"
+        style={{ color: colors.warning, fontSize: tokens.font.caption }}>{avisoSelecao}</Text> : null}
+      <Row>
+        <Button title="Selecionar todos" icon="check-square" variant="soft" compact
+          disabled={indisponivel} onPress={selecionarTodosCarregados} />
+        <Button title="Marcar pago" icon="check" variant="soft" compact
+          disabled={indisponivel || quantidadeSelecionada === 0}
+          onPress={() => { void executarLote('MARCAR_PAGO', { pagoEm: dataHojeApi() }); }} />
+        <Button title="Marcar pendente" icon="clock" variant="soft" compact
+          disabled={indisponivel || quantidadeSelecionada === 0}
+          onPress={() => { void executarLote('MARCAR_PENDENTE'); }} />
+        <Button title="Mudar categoria" icon="tag" variant="soft" compact
+          disabled={indisponivel || quantidadeSelecionada === 0 || naturezaSelecao === null}
+          onPress={() => { setErrosCategoriaLote({}); setCategoriaLoteAberta(true); }} />
+        <Button title="Excluir selecionados" icon="trash-2" variant="danger" compact
+          disabled={indisponivel || quantidadeSelecionada === 0}
+          onPress={() => setConfirmandoLote(true)} />
+      </Row>
+      <Label muted size="micro">
+        Transferências não entram na seleção: são editadas/excluídas em par pela tela de transferência.
+        {naturezaSelecao === null && quantidadeSelecionada > 0
+          ? ' “Mudar categoria” exige uma seleção só de receitas ou só de despesas.' : ''}
+      </Label>
+    </PremiumCard> : null}
+
+    {total > 0 ? <SectionHeader title="Todos os lançamentos"
+      subtitle={`${total} ${total === 1 ? 'lançamento carregado' : 'lançamentos carregados'}`}
+      action={<Button title={selecionando ? 'Concluir seleção' : 'Selecionar'}
+        icon={selecionando ? 'check' : 'check-square'} variant="ghost" compact
+        disabled={indisponivel}
+        onPress={() => {
+          if (selecionando) limparSelecao();
+          else { setAvisoSelecao(null); setSelecionando(true); }
+        }} />} /> : null}
+  </View>;
+
+  const vazio = formAberto ? null : carregando
+    ? <LoadingSkeleton rows={4} label="Carregando lançamentos" />
+    : filtrosAtivos(filtros)
+      ? <EmptyState title="Nenhum lançamento com esses filtros"
+        detail="Ajuste o período, a conta, a categoria, o status, o tipo ou a busca."
+        icon="filter"
+        action={<Button title="Limpar filtros" icon="x" variant="soft" compact onPress={limparFiltros} />} />
+      : <EmptyState title="Nenhum lançamento por aqui"
+        detail="Registre sua primeira receita, despesa ou transferência para acompanhar o seu dinheiro."
+        icon="list"
+        action={<Button title="Criar lançamento" icon="plus" variant="soft" compact
+          onPress={abrirNova} />} />;
+
+  const rodape = temMais && !carregando && !erroCarga
+    ? <View style={{ gap: tokens.space.sm, paddingTop: tokens.space.sm }}>
+      <Button title="Carregar mais lançamentos" icon="chevron-down" variant="secondary"
+        loading={carregandoMais} disabled={carregandoMais || esperaSegundos !== null}
+        onPress={() => { void carregarMais(); }} />
+    </View>
+    : null;
 
   return <Screen title="Lançamentos" eyebrow="FINANÇAS" subtitle="Receitas, despesas e transferências."
-    headerExtra={<ModuloSeletor />}
-    refreshing={!formAberto && carregando && lancamentos.length > 0}
-    onRefresh={formAberto ? undefined : () => { void carregar(); }}
-    action={<Button title="Novo" icon="plus" compact disabled={indisponivel} onPress={abrirNova} />}>
+    headerExtra={<ModuloSeletor />} scroll={false}
+    action={<Row>
+      <Button title="Filtros" icon="filter" variant="soft" compact
+        disabled={indisponivel || formAberto} onPress={abrirFiltros} />
+      <Button title="Novo" icon="plus" compact disabled={indisponivel || selecionando}
+        onPress={abrirNova} />
+    </Row>}>
     {feedback ? <Text accessibilityLiveRegion="polite"
       style={{ color: colors.success, fontSize: tokens.font.caption }}>{feedback}</Text> : null}
     {!formAberto ? <ErrorState message={erro} /> : null}
@@ -597,46 +998,60 @@ export default function LancamentosScreen() {
       Aguarde {esperaSegundos} segundos antes de tentar novamente.
     </Text> : null}
 
-    {erroCarga ? <ErrorState message={erroCarga} retry={() => { void carregar(); }} /> : <>
-      {formAberto ? <LancamentoFormulario key={formChave} lancamento={editando}
-        transferencia={editandoTransferencia}
-        contas={contas} categorias={categorias} salvando={salvando}
-        bloqueado={acoesBloqueadas} esperaSegundos={esperaSegundos}
-        erroGeral={erro} errosCampo={errosCampo}
-        onSalvar={dados => { void salvar(dados); }}
-        onSalvarTransferencia={dados => { void salvarTransferencia(dados); }}
-        onCancelar={fecharFormulario}
-        onEditar={limparMensagens} /> : null}
+    {erroCarga ? <ErrorState message={erroCarga} retry={() => { void recarregarPrimeiraPagina(); }} /> : null}
 
-      {carregando && lancamentos.length === 0
-        ? <LoadingSkeleton rows={4} label="Carregando lançamentos" /> : null}
-
-      {!carregando && lancamentos.length === 0 && !formAberto ? <EmptyState
-        title="Nenhum lançamento por aqui"
-        detail="Registre sua primeira receita, despesa ou transferência para acompanhar o seu dinheiro."
-        icon="list"
-        action={<Button title="Criar lançamento" icon="plus" variant="soft" compact
-          onPress={abrirNova} />} /> : null}
-
-      {total > 0 ? <SectionHeader title="Todos os lançamentos"
-        subtitle={`${total} ${total === 1 ? 'lançamento' : 'lançamentos'}`} /> : null}
-
-      {linhas.map(linha => linha.tipo === 'LANCAMENTO'
-        ? <LinhaLancamento key={`lancamento-${linha.lancamento.id}`} lancamento={linha.lancamento}
-          contas={contas} categorias={categorias} bloqueado={acoesBloqueadas}
+    {!erroCarga ? <FlatList
+      testID="lista-lancamentos"
+      style={{ flex: 1 }}
+      data={linhas}
+      keyExtractor={linha => linha.tipo === 'LANCAMENTO'
+        ? `lancamento-${linha.lancamento.id}` : `transferencia-${linha.transferencia.chave}`}
+      keyboardShouldPersistTaps="handled"
+      ListHeaderComponent={cabecalho}
+      ListEmptyComponent={vazio}
+      ListFooterComponent={rodape}
+      contentContainerStyle={{ gap: tokens.space.sm, paddingBottom: tokens.space.xl }}
+      refreshControl={formAberto ? undefined : <RefreshControl
+        refreshing={carregando && lancamentos.length > 0}
+        onRefresh={() => { void recarregarPrimeiraPagina(); }}
+        tintColor={colors.primary} colors={[colors.primary]} />}
+      renderItem={({ item }) => item.tipo === 'LANCAMENTO'
+        ? <LinhaLancamento lancamento={item.lancamento} contas={contas} categorias={categorias}
+          bloqueado={acoesBloqueadas} selecionando={selecionando}
+          selecionado={selecionados.has(item.lancamento.id)}
+          onSelecionar={alternarSelecao}
+          onHistorico={alvo => abrirHistorico(alvo.id, String(alvo.descricao))}
           onEditar={abrirEdicao}
           onExcluir={alvo => {
-            if (!acoesBloqueadas) setConfirmando({ tipo: 'LANCAMENTO', lancamento: alvo });
+            if (!acoesBloqueadas && !selecionando) {
+              setConfirmando({ tipo: 'LANCAMENTO', lancamento: alvo });
+            }
           }} />
-        : <LinhaTransferencia key={`transferencia-${linha.transferencia.chave}`}
-          transferencia={linha.transferencia} contas={contas} bloqueado={acoesBloqueadas}
+        : <LinhaTransferencia transferencia={item.transferencia} contas={contas}
+          bloqueado={acoesBloqueadas} selecionando={selecionando}
+          onHistorico={alvo => {
+            const perna = idDaPernaParaHistorico(alvo);
+            if (perna) abrirHistorico(perna.id, perna.descricao);
+          }}
           onEditar={abrirEdicaoTransferencia}
           onExcluir={alvo => {
-            if (!acoesBloqueadas && alvo.estado === 'completa' && alvo.grupoId) {
+            if (!acoesBloqueadas && !selecionando && alvo.estado === 'completa' && alvo.grupoId) {
               setConfirmando({ tipo: 'TRANSFERENCIA', transferencia: alvo });
             }
-          }} />)}
-    </>}
+          }} />}
+    /> : null}
+
+    <FiltrosLancamentosSheet key={filtrosChave} visible={filtrosAbertos}
+      filtros={filtros} contas={contas} categorias={categorias} errosServidor={errosFiltros}
+      bloqueado={acoesBloqueadas}
+      onAplicar={novos => { void aplicarFiltros(novos); }}
+      onLimpar={limparFiltros}
+      onFechar={() => setFiltrosAbertos(false)} />
+
+    <CategoriaLoteSheet visible={categoriaLoteAberta} natureza={naturezaSelecao}
+      categorias={categorias} erros={errosCategoriaLote} ocupado={enviandoLote}
+      onAplicar={categoriaId => { void executarLote('MUDAR_CATEGORIA', { categoriaId }); }}
+      onFechar={() => { setCategoriaLoteAberta(false); setErrosCategoriaLote({}); }} />
 
     <Confirm visible={!!confirmando} title={tituloExclusao} confirmLabel={rotuloConfirmar}
       busy={ocupado}
@@ -652,5 +1067,14 @@ export default function LancamentosScreen() {
           void executarAcao(alvo.lancamento, 'Lançamento excluído.');
         }
       }} />
+
+    <Confirm visible={confirmandoLote} title="Excluir selecionados?"
+      confirmLabel="Confirmar exclusão" busy={enviandoLote}
+      message={`${quantidadeSelecionada === 1
+        ? '1 lançamento será excluído definitivamente.'
+        : `${quantidadeSelecionada} lançamentos serão excluídos definitivamente.`} `
+        + 'Esta ação não pode ser desfeita.'}
+      onCancel={() => setConfirmandoLote(false)}
+      onConfirm={() => { setConfirmandoLote(false); void executarLote('EXCLUIR'); }} />
   </Screen>;
 }

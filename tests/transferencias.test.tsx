@@ -159,6 +159,18 @@ function comModulos(handler: (url: string, options: RequestInit) => Promise<unkn
   });
 }
 
+/** Página da consulta com os itens dados (sem cursor, a menos que o cenário peça). */
+function consulta(
+  itens: LancamentoFinanceiro[],
+  extras: { proximoCursor?: string | null; temMais?: boolean } = {},
+) {
+  return {
+    itens,
+    proximoCursor: extras.proximoCursor ?? null,
+    temMais: extras.temMais ?? false,
+  };
+}
+
 function leituras(opcoes: {
   lancamentos?: LancamentoFinanceiro[];
   contas?: ContaFinanceira[];
@@ -168,7 +180,7 @@ function leituras(opcoes: {
   const contas = opcoes.contas ?? [corrente, poupanca];
   const categorias = opcoes.categorias ?? [alimentacao, restaurante];
   return async (url: string) => {
-    if (url.endsWith('/api/financas/lancamentos')) return resposta(lista);
+    if (url.includes('/api/financas/lancamentos/consulta')) return resposta(consulta(lista));
     if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta(contas);
     if (url.endsWith('/api/financas/categorias?incluirArquivadas=true')) return resposta(categorias);
     throw new Error(`URL inesperada: ${url}`);
@@ -222,7 +234,7 @@ describe('LancamentosScreen — transferência consolidada', () => {
     renderLancamentos();
 
     await screen.findByText('Para a poupança');
-    expect(screen.getByText('1 lançamento')).toBeTruthy();
+    expect(screen.getByText('1 lançamento carregado')).toBeTruthy();
     expect(screen.getByText('05/12/2026 · Conta corrente → Poupança')).toBeTruthy();
     expect(screen.getByText('R$ 500,00')).toBeTruthy();
     expect(screen.queryByText('- R$ 500,00')).toBeNull();
@@ -240,7 +252,7 @@ describe('LancamentosScreen — transferência consolidada', () => {
     renderLancamentos();
 
     await screen.findByText('Almoço');
-    expect(screen.getByText('2 lançamentos')).toBeTruthy();
+    expect(screen.getByText('2 lançamentos carregados')).toBeTruthy();
     expect(screen.getByText('- R$ 42,90')).toBeTruthy();
     expect(screen.getByText('R$ 500,00')).toBeTruthy();
   });
@@ -286,7 +298,7 @@ describe('LancamentosScreen — transferência consolidada', () => {
         deletes += 1;
         return { ok: true, status: 204 };
       }
-      if (_url.endsWith('/api/financas/lancamentos')) return resposta([saida]);
+      if (_url.includes('/api/financas/lancamentos/consulta')) return resposta(consulta([saida]));
       if (_url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
         return resposta([corrente, poupanca]);
       }
@@ -540,9 +552,9 @@ describe('LancamentosScreen — edição de transferência', () => {
         envio.cabecalhos = options.headers as Record<string, string>;
         return resposta(transferencia({ valorCentavos: 30000, versao: 3 }));
       }
-      if (url.endsWith('/api/financas/lancamentos')) {
+      if (url.includes('/api/financas/lancamentos/consulta')) {
         listas += 1;
-        return resposta([saida, entrada]);
+        return resposta(consulta([saida, entrada]));
       }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
         return resposta([corrente, poupanca]);
@@ -587,9 +599,9 @@ describe('LancamentosScreen — edição de transferência', () => {
           message: 'A transferência foi alterada por outra sessão. Recarregue e tente novamente.',
         }, 409);
       }
-      if (url.endsWith('/api/financas/lancamentos')) {
+      if (url.includes('/api/financas/lancamentos/consulta')) {
         listas += 1;
-        return resposta([saida, entrada]);
+        return resposta(consulta([saida, entrada]));
       }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
         return resposta([corrente, poupanca]);
@@ -620,9 +632,9 @@ describe('LancamentosScreen — edição de transferência', () => {
           message: 'A conta está arquivada. Desarquive-a para usar.',
         }, 409);
       }
-      if (url.endsWith('/api/financas/lancamentos')) {
+      if (url.includes('/api/financas/lancamentos/consulta')) {
         listas += 1;
-        return resposta([saida, entrada]);
+        return resposta(consulta([saida, entrada]));
       }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
         return resposta([corrente, poupanca]);
@@ -650,7 +662,9 @@ describe('LancamentosScreen — edição de transferência', () => {
           message: 'Transferência não encontrada.',
         }, 404);
       }
-      if (url.endsWith('/api/financas/lancamentos')) return resposta([saida, entrada]);
+      if (url.includes('/api/financas/lancamentos/consulta')) {
+        return resposta(consulta([saida, entrada]));
+      }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
         return resposta([corrente, poupanca]);
       }
@@ -682,8 +696,8 @@ describe('LancamentosScreen — exclusão de transferência', () => {
         excluido = true;
         return { ok: true, status: 204 };
       }
-      if (url.endsWith('/api/financas/lancamentos')) {
-        return resposta(excluido ? [] : [saida, entrada]);
+      if (url.includes('/api/financas/lancamentos/consulta')) {
+        return resposta(consulta(excluido ? [] : [saida, entrada]));
       }
       return base(url);
     });
@@ -717,9 +731,9 @@ describe('LancamentosScreen — exclusão de transferência', () => {
           message: 'A transferência foi alterada por outra sessão. Recarregue e tente novamente.',
         }, 409);
       }
-      if (url.endsWith('/api/financas/lancamentos')) {
+      if (url.includes('/api/financas/lancamentos/consulta')) {
         listas += 1;
-        return resposta([saida, entrada]);
+        return resposta(consulta([saida, entrada]));
       }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
         return resposta([corrente, poupanca]);
@@ -743,7 +757,9 @@ describe('LancamentosScreen — exclusão de transferência', () => {
       if (options.method === 'DELETE') {
         return resposta({ code: 'NAO_AUTENTICADO', message: 'Sessão expirada.' }, 401);
       }
-      if (url.endsWith('/api/financas/lancamentos')) return resposta([saida, entrada]);
+      if (url.includes('/api/financas/lancamentos/consulta')) {
+        return resposta(consulta([saida, entrada]));
+      }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
         return resposta([corrente, poupanca]);
       }
@@ -825,8 +841,8 @@ describe('LancamentosScreen — transferência: rate limit e sessão', () => {
           excluido = true;
           return { ok: true, status: 204 };
         }
-        if (url.endsWith('/api/financas/lancamentos')) {
-          return resposta(excluido ? [] : [saida, entrada]);
+        if (url.includes('/api/financas/lancamentos/consulta')) {
+          return resposta(consulta(excluido ? [] : [saida, entrada]));
         }
         return base(url);
       });

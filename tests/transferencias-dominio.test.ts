@@ -108,6 +108,8 @@ describe('agruparLancamentos', () => {
       descricao: 'Transferência',
       versao: 0,
       estado: 'completa',
+      pernaSaidaId: 40,
+      pernaEntradaId: 41,
     });
   });
 

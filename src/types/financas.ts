@@ -187,6 +187,97 @@ export interface LancamentoFinanceiroAtualizacao extends LancamentoFinanceiroCri
   versao: number;
 }
 
+/* ---------------------- consulta, histórico e lote ---------------------- */
+
+/** Filtro de status da consulta (spec F1-T06 §8.2): pago (`pagoEm`) ou pendente (`pagoEm` nulo). */
+export type StatusLancamento = 'PAGO' | 'PENDENTE';
+
+/** Ordem de exibição nos filtros: o mais comum no dia a dia primeiro. */
+export const STATUS_LANCAMENTO: readonly StatusLancamento[] = ['PENDENTE', 'PAGO'];
+
+export const ROTULOS_STATUS_LANCAMENTO: Record<StatusLancamento, string> = {
+  PENDENTE: 'Pendente',
+  PAGO: 'Pago',
+};
+
+/**
+ * Filtros combináveis da consulta (spec F1-T06 §8.2).
+ *
+ * `de`/`ate` são datas civis inclusivas; `categoriaId` de uma raiz inclui as filhas no servidor; `texto` busca
+ * descrição **ou** observação (NFC/`strip`, sem *fold* de acento) e é o único filtro que não pode viver em URL/
+ * storage de tela alheia — aqui ele fica só em memória. Nenhum filtro muda valor/saldo.
+ */
+export interface FiltrosLancamentos {
+  de: string | null;
+  ate: string | null;
+  contaId: number | null;
+  categoriaId: number | null;
+  status: StatusLancamento | null;
+  tipo: TipoLancamento | null;
+  texto: string | null;
+}
+
+/**
+ * Página da consulta (`GET /api/financas/lancamentos/consulta`).
+ *
+ * `itens` é o mesmo DTO da F1-T03; `proximoCursor` é **opaco** (devolvido como veio, válido para os mesmos
+ * filtros) e `temMais` vem do `limite + 1` do servidor — nunca há `total`/`COUNT` para somar no cliente.
+ */
+export interface ConsultaLancamentosResposta {
+  itens: LancamentoFinanceiro[];
+  proximoCursor: string | null;
+  temMais: boolean;
+}
+
+/**
+ * Snapshot de um lançamento na trilha (`antes`/`depois` do histórico).
+ *
+ * Os campos são `unknown` de propósito: o JSON da auditoria é histórico e pode evoluir; a tela só formata os
+ * campos que conhece e ignora o resto (inclusive `ip`/`userAgent`, que a rota nunca devolve por contrato).
+ */
+export interface DadosLancamentoHistorico {
+  [campo: string]: unknown;
+}
+
+/** Evento do histórico (`GET /api/financas/lancamentos/{id}/historico`), sem IP/UA (spec F1-T06 §8.3). */
+export interface EventoHistoricoLancamento {
+  id: number;
+  ocorridoEm: string;
+  autorUsuarioId: number | null;
+  operacao: string;
+  antes: DadosLancamentoHistorico | null;
+  depois: DadosLancamentoHistorico | null;
+}
+
+/** Página do histórico, em `id desc` (mais recente primeiro) com cursor opaco. */
+export interface HistoricoLancamentoResposta {
+  itens: EventoHistoricoLancamento[];
+  proximoCursor: string | null;
+  temMais: boolean;
+}
+
+/** Ações atômicas do lote (`POST /api/financas/lancamentos/acoes-em-lote`), spec F1-T06 §8.4. */
+export type AcaoLoteLancamento = 'MARCAR_PAGO' | 'MARCAR_PENDENTE' | 'MUDAR_CATEGORIA' | 'EXCLUIR';
+
+/** Item do lote com a `versao` lida na consulta (RN-103 — a versão é a barreira, não há Idempotency-Key). */
+export interface ItemAcaoLoteLancamento {
+  id: number;
+  versao: number;
+}
+
+/** Corpo do lote: `pagoEm` só em `MARCAR_PAGO` e `categoriaId` só em `MUDAR_CATEGORIA`. */
+export interface AcaoLoteLancamentoRequisicao {
+  acao: AcaoLoteLancamento;
+  pagoEm?: string;
+  categoriaId?: number;
+  itens: ItemAcaoLoteLancamento[];
+}
+
+/** Resposta do lote; o cliente recarrega a consulta para ver as versões novas. */
+export interface AcaoLoteLancamentoResposta {
+  afetados: number;
+}
+
 /* ------------------------------ transferências ----------------------------- */
 
 /**

@@ -49,6 +49,18 @@ function resposta(body: unknown, status = 200, headers?: { get: (nome: string) =
   return { ok: status < 400, status, headers, json: async () => body };
 }
 
+/** Página da consulta com os itens dados (sem cursor, a menos que o cenário peça). */
+function consulta(
+  itens: LancamentoFinanceiro[],
+  extras: { proximoCursor?: string | null; temMais?: boolean } = {},
+) {
+  return {
+    itens,
+    proximoCursor: extras.proximoCursor ?? null,
+    temMais: extras.temMais ?? false,
+  };
+}
+
 function conta(campos: Partial<ContaFinanceira> = {}): ContaFinanceira {
   return {
     id: 12,
@@ -138,7 +150,7 @@ function comModulos(handler: (url: string, options: RequestInit) => Promise<unkn
   });
 }
 
-/** Handler de leitura padrão da tela (lançamentos + contas + categorias). */
+/** Handler de leitura padrão da tela (consulta paginada + contas + categorias). */
 function leituras(opcoes: {
   lancamentos?: LancamentoFinanceiro[];
   contas?: ContaFinanceira[];
@@ -148,7 +160,7 @@ function leituras(opcoes: {
   const contas = opcoes.contas ?? [corrente, carteira];
   const categorias = opcoes.categorias ?? [alimentacao, restaurante, salario];
   return async (url: string) => {
-    if (url.endsWith('/api/financas/lancamentos')) return resposta(lista);
+    if (url.includes('/api/financas/lancamentos/consulta')) return resposta(consulta(lista));
     if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta(contas);
     if (url.endsWith('/api/financas/categorias?incluirArquivadas=true')) return resposta(categorias);
     throw new Error(`URL inesperada: ${url}`);
@@ -219,7 +231,7 @@ describe('LancamentosScreen — lista', () => {
     expect(screen.getByText('Pendente')).toBeTruthy();
     expect(screen.getByText('Despesa')).toBeTruthy();
     expect(screen.getByText('Receita')).toBeTruthy();
-    expect(screen.getByText('2 lançamentos')).toBeTruthy();
+    expect(screen.getByText('2 lançamentos carregados')).toBeTruthy();
 
     // Contas e categorias vêm com as arquivadas para resolver nome/caminho do histórico (D108/D110).
     expect(fetchMock.mock.calls.some(([url]) => String(url)
@@ -247,14 +259,14 @@ describe('LancamentosScreen — lista', () => {
     let liberar!: (valor: unknown) => void;
     const pendente = new Promise(resolve => { liberar = resolve; });
     comModulos(async (url) => {
-      if (url.endsWith('/api/financas/lancamentos')) return pendente;
+      if (url.includes('/api/financas/lancamentos/consulta')) return pendente;
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
     });
     renderLancamentos();
 
     await screen.findByText(/Carregando lançamentos/);
-    await act(async () => { liberar(resposta([almoco])); });
+    await act(async () => { liberar(resposta(consulta([almoco]))); });
     await screen.findByText('Almoço');
     expect(screen.queryByText(/Carregando lançamentos/)).toBeNull();
   });
@@ -272,10 +284,10 @@ describe('LancamentosScreen — lista', () => {
   it('mostra erro de carga (falha em qualquer lista) e recarrega ao tocar em Tentar novamente', async () => {
     let chamadas = 0;
     comModulos(async (url) => {
-      if (url.endsWith('/api/financas/lancamentos')) {
+      if (url.includes('/api/financas/lancamentos/consulta')) {
         chamadas += 1;
         if (chamadas === 1) throw new Error('network');
-        return resposta([almoco]);
+        return resposta(consulta([almoco]));
       }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
@@ -294,7 +306,7 @@ describe('LancamentosScreen — lista', () => {
 
   it('não repassa mensagem crua de corpo fora do contrato', async () => {
     comModulos(async (url) => {
-      if (url.endsWith('/api/financas/lancamentos')) return resposta({ lancamentos: [] });
+      if (url.includes('/api/financas/lancamentos/consulta')) return resposta({ lancamentos: [] });
       return resposta([]);
     });
     renderLancamentos();
@@ -312,25 +324,26 @@ describe('LancamentosScreen — lista', () => {
     expect(screen.queryByText('Nenhum lançamento por aqui')).toBeNull();
   });
 
-  it('exibe o 422 CONSULTA_MUITO_AMPLA da rota de compatibilidade com retry', async () => {
+  it('exibe um 400 da consulta com a mensagem do servidor e recarrega no retry', async () => {
     let chamadas = 0;
     comModulos(async (url) => {
-      if (url.endsWith('/api/financas/lancamentos')) {
+      if (url.includes('/api/financas/lancamentos/consulta')) {
         chamadas += 1;
         if (chamadas === 1) {
           return resposta({
-            code: 'CONSULTA_MUITO_AMPLA',
-            message: 'Há mais de 1.000 lançamentos. Use a consulta filtrada.',
-          }, 422);
+            code: 'VALOR_INVALIDO',
+            message: 'Período inválido: a data inicial é maior que a final.',
+            errors: [{ campo: 'ate', mensagem: 'A data final deve ser igual ou posterior à inicial.' }],
+          }, 400);
         }
-        return resposta([almoco]);
+        return resposta(consulta([almoco]));
       }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
     });
     renderLancamentos();
 
-    await screen.findByText('Há mais de 1.000 lançamentos. Use a consulta filtrada.');
+    await screen.findByText('Período inválido: a data inicial é maior que a final.');
     expect(screen.queryByText('Almoço')).toBeNull();
     fireEvent.press(screen.getByLabelText('Tentar novamente'));
     await screen.findByText('Almoço');
@@ -340,12 +353,15 @@ describe('LancamentosScreen — lista', () => {
   it('falha fechada com mensagem explícita apenas para ajuste criado no web (D35/D44)', async () => {
     let chamadas = 0;
     comModulos(async (url) => {
-      if (url.endsWith('/api/financas/lancamentos')) {
+      if (url.includes('/api/financas/lancamentos/consulta')) {
         chamadas += 1;
         if (chamadas === 1) {
-          return resposta([almoco, { ...almoco, id: 99, tipo: 'AJUSTE' }]);
+          return resposta(consulta([
+            almoco,
+            { ...almoco, id: 99, tipo: 'AJUSTE' } as unknown as LancamentoFinanceiro,
+          ]));
         }
-        return resposta([almoco]);
+        return resposta(consulta([almoco]));
       }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
@@ -848,7 +864,7 @@ describe('LancamentosScreen — edição concorrente', () => {
         corpoEnviado = JSON.parse(String(options.body)) as Record<string, unknown>;
         return resposta({ ...almoco, pagoEm: null, versao: 1 });
       }
-      if (url.endsWith('/api/financas/lancamentos')) return resposta([almoco]);
+      if (url.includes('/api/financas/lancamentos/consulta')) return resposta(consulta([almoco]));
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
     });
@@ -875,7 +891,7 @@ describe('LancamentosScreen — edição concorrente', () => {
         corpoEnviado = JSON.parse(String(options.body)) as Record<string, unknown>;
         return resposta({ ...salarioNovembro, pagoEm: dataHojeApi(), versao: 1 });
       }
-      if (url.endsWith('/api/financas/lancamentos')) return resposta([salarioNovembro]);
+      if (url.includes('/api/financas/lancamentos/consulta')) return resposta(consulta([salarioNovembro]));
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante, salario]);
     });
@@ -905,11 +921,11 @@ describe('LancamentosScreen — edição concorrente', () => {
         envio.cabecalhos = options.headers as Record<string, string>;
         return resposta(lancamento({ descricao: 'Compra antiga', versao: 3 }));
       }
-      if (url.endsWith('/api/financas/lancamentos')) {
+      if (url.includes('/api/financas/lancamentos/consulta')) {
         listas += 1;
-        return resposta([lancamento({
+        return resposta(consulta([lancamento({
           id: 73, descricao: 'Compra antiga', contaId: 14, categoriaId: 35, versao: 2,
-        })]);
+        })]));
       }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
         return resposta([corrente, contaAntiga, contaAntigaNaoUsada]);
@@ -957,9 +973,9 @@ describe('LancamentosScreen — edição concorrente', () => {
           message: 'O lançamento foi alterado por outra sessão. Recarregue e tente novamente.',
         }, 409);
       }
-      if (url.endsWith('/api/financas/lancamentos')) {
+      if (url.includes('/api/financas/lancamentos/consulta')) {
         listas += 1;
-        return resposta([almoco]);
+        return resposta(consulta([almoco]));
       }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
@@ -983,7 +999,7 @@ describe('LancamentosScreen — edição concorrente', () => {
       if (options.method === 'PUT') {
         return resposta({ code: 'NAO_ENCONTRADO', message: 'Lançamento não encontrado.' }, 404);
       }
-      if (_url.endsWith('/api/financas/lancamentos')) return resposta([almoco]);
+      if (_url.includes('/api/financas/lancamentos/consulta')) return resposta(consulta([almoco]));
       if (_url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
     });
@@ -1007,7 +1023,7 @@ describe('LancamentosScreen — edição concorrente', () => {
           message: 'A categoria está arquivada. Desarquive-a para usar.',
         }, 409);
       }
-      if (url.endsWith('/api/financas/lancamentos')) return resposta([almoco]);
+      if (url.includes('/api/financas/lancamentos/consulta')) return resposta(consulta([almoco]));
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
     });
@@ -1034,8 +1050,8 @@ describe('LancamentosScreen — exclusão', () => {
         excluido = true;
         return { ok: true, status: 204 };
       }
-      if (url.endsWith('/api/financas/lancamentos')) {
-        return resposta(excluido ? [] : [almoco]);
+      if (url.includes('/api/financas/lancamentos/consulta')) {
+        return resposta(consulta(excluido ? [] : [almoco]));
       }
       return base(url);
     });
@@ -1065,9 +1081,9 @@ describe('LancamentosScreen — exclusão', () => {
           message: 'O lançamento foi alterado por outra sessão. Recarregue e tente novamente.',
         }, 409);
       }
-      if (url.endsWith('/api/financas/lancamentos')) {
+      if (url.includes('/api/financas/lancamentos/consulta')) {
         listas += 1;
-        return resposta([almoco]);
+        return resposta(consulta([almoco]));
       }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
@@ -1089,7 +1105,7 @@ describe('LancamentosScreen — exclusão', () => {
       if (options.method === 'DELETE') {
         return resposta({ code: 'NAO_AUTENTICADO', message: 'Sessão expirada.' }, 401);
       }
-      if (url.endsWith('/api/financas/lancamentos')) return resposta([almoco]);
+      if (url.includes('/api/financas/lancamentos/consulta')) return resposta(consulta([almoco]));
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
     });
@@ -1112,7 +1128,7 @@ describe('LancamentosScreen — exclusão', () => {
         acoes += 1;
         return new Promise(resolve => { liberar = resolve; });
       }
-      if (url.endsWith('/api/financas/lancamentos')) return resposta([almoco]);
+      if (url.includes('/api/financas/lancamentos/consulta')) return resposta(consulta([almoco]));
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
     });
@@ -1183,8 +1199,8 @@ describe('LancamentosScreen — persistência', () => {
           excluido = true;
           return { ok: true, status: 204 };
         }
-        if (url.endsWith('/api/financas/lancamentos')) {
-          return resposta(excluido ? [] : [almoco]);
+        if (url.includes('/api/financas/lancamentos/consulta')) {
+          return resposta(consulta(excluido ? [] : [almoco]));
         }
         return base(url);
       });

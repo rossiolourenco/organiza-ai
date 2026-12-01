@@ -64,8 +64,9 @@ function mockFetch(financas: unknown) {
     ok: true, status: 200,
     json: async () => url.endsWith('/login') ? user
       : url.endsWith('/modulos') ? { tarefas: true, financas }
-        : url.includes('/financas/saldos') ? saldosVazios
-          : [],
+        : url.includes('/financas/lancamentos/consulta') ? { itens: [], proximoCursor: null, temMais: false }
+          : url.includes('/financas/saldos') ? saldosVazios
+            : [],
   }));
 }
 

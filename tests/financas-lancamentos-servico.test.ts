@@ -1,7 +1,7 @@
 import { ApiError } from '../src/services/api';
 import {
-  atualizarLancamento, criarLancamento, excluirLancamento, LancamentoNaoSuportadoError,
-  lerLancamentos, listarLancamentos,
+  atualizarLancamento, consultarLancamentos, criarLancamento, excluirLancamento,
+  LancamentoNaoSuportadoError, lerConsulta, lerLancamentos,
 } from '../src/services/financas';
 import {
   LancamentoFinanceiro, LancamentoFinanceiroCriacao,
@@ -49,14 +49,16 @@ function resposta(body: unknown, status = 200) {
   return { ok: status < 400, status, json: async () => body };
 }
 
-describe('listarLancamentos', () => {
-  it('usa GET na rota compatível, com Bearer e sem usuarioId/query', async () => {
-    fetchMock.mockResolvedValue(resposta([lancamento]));
-    await expect(listarLancamentos(SERVER, TOKEN)).resolves.toEqual([lancamento]);
+describe('consultarLancamentos', () => {
+  it('usa GET na consulta paginada, com Bearer e sem usuarioId/espacoId', async () => {
+    fetchMock.mockResolvedValue(resposta({ itens: [lancamento], proximoCursor: null, temMais: false }));
+    await expect(consultarLancamentos(SERVER, TOKEN)).resolves.toEqual({
+      itens: [lancamento], proximoCursor: null, temMais: false,
+    });
     const [url, options] = fetchMock.mock.calls[0];
-    expect(url).toBe('https://api.example.org/api/financas/lancamentos');
+    expect(url).toBe('https://api.example.org/api/financas/lancamentos/consulta?limite=50');
     expect(url).not.toContain('usuarioId');
-    expect(url).not.toContain('?');
+    expect(url).not.toContain('espacoId');
     expect(options).toMatchObject({
       headers: expect.objectContaining({ Authorization: `Bearer ${TOKEN}` }),
     });
@@ -65,9 +67,9 @@ describe('listarLancamentos', () => {
 
   it('recusa corpo fora do contrato em vez de renderizar um lançamento errado', async () => {
     fetchMock.mockResolvedValue(resposta({ lancamentos: [] }));
-    await expect(listarLancamentos(SERVER, TOKEN))
+    await expect(consultarLancamentos(SERVER, TOKEN))
       .rejects.toThrow('Resposta inesperada do servidor.');
-    expect(() => lerLancamentos(null)).toThrow('Resposta inesperada do servidor.');
+    expect(() => lerConsulta(null)).toThrow('Resposta inesperada do servidor.');
   });
 
   it('valida cada item (id, tipo, textos, centavos, moeda, datas, ids, versão e timestamps)', () => {
@@ -130,7 +132,7 @@ describe('listarLancamentos', () => {
       ok: false, status: 401,
       json: async () => ({ code: 'NAO_AUTENTICADO', message: 'Sessão expirada.' }),
     });
-    const expirada = await listarLancamentos(SERVER, TOKEN).catch(erro => erro) as ApiError;
+    const expirada = await consultarLancamentos(SERVER, TOKEN).catch(erro => erro) as ApiError;
     expect(expirada.status).toBe(401);
 
     fetchMock.mockResolvedValueOnce({
@@ -142,7 +144,7 @@ describe('listarLancamentos', () => {
         code: 'MUITAS_REQUISICOES',
       }),
     });
-    const limite = await listarLancamentos(SERVER, TOKEN).catch(erro => erro) as ApiError;
+    const limite = await consultarLancamentos(SERVER, TOKEN).catch(erro => erro) as ApiError;
     expect(limite.retryAfterSegundos).toBe(42);
     expect(limite.code).toBe('MUITAS_REQUISICOES');
   });

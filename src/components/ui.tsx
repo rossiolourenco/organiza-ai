@@ -169,11 +169,14 @@ export function IconButton({ icon, label, onPress, tone = 'neutral', disabled = 
   </Pressable>;
 }
 
-export function FilterChip({ title, selected, onPress, icon }: {
-  title: string; selected: boolean; onPress: () => void; icon?: Icon;
+export function FilterChip({ title, selected, onPress, icon, accessibilityLabel, role = 'button' }: {
+  title: string; selected: boolean; onPress: () => void; icon?: Icon; accessibilityLabel?: string;
+  /** Semântica do controle: `radio` para grupos de escolha única (mesmo padrão do formulário). */
+  role?: 'button' | 'radio';
 }) {
   const { colors } = useTheme();
-  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ selected }} onPress={onPress}
+  return <Pressable accessibilityRole={role} accessibilityLabel={accessibilityLabel ?? title}
+    accessibilityState={{ selected }} onPress={onPress}
     style={({ pressed }) => [styles.chip, { borderColor: selected ? colors.primary : colors.border,
       backgroundColor: selected ? colors.primarySoft : colors.surface, opacity: pressed ? 0.8 : 1 }]}>
     {icon ? <Feather name={icon} size={14} color={selected ? colors.primary : colors.muted} /> : null}

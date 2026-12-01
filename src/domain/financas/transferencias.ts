@@ -31,6 +31,12 @@ export interface TransferenciaConsolidada {
   descricao: string;
   versao: number;
   estado: EstadoTransferencia;
+  /**
+   * Ids das pernas `SAIDA`/`ENTRADA` carregadas (F1-T06): a tela abre o **histórico por perna**. Nulo quando a
+   * direção não veio; nunca usado para editar/excluir (a unidade continua sendo o `grupoId`).
+   */
+  pernaSaidaId: number | null;
+  pernaEntradaId: number | null;
 }
 
 /** Linha da lista: um lançamento comum ou uma transferência consolidada. */
@@ -122,6 +128,8 @@ function consolidar(
     descricao: base.descricao,
     versao: base.versao,
     estado: estadoDoPar(pernas, saida, entrada),
+    pernaSaidaId: saida?.id ?? null,
+    pernaEntradaId: entrada?.id ?? null,
   };
 }
 

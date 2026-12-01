@@ -1,7 +1,7 @@
 import { ApiError } from '../src/services/api';
 import {
-  atualizarTransferencia, criarTransferencia, excluirTransferencia, lerLancamentos,
-  lerTransferencia, listarLancamentos, LancamentoNaoSuportadoError,
+  atualizarTransferencia, consultarLancamentos, criarTransferencia, excluirTransferencia,
+  lerLancamentos, lerTransferencia, LancamentoNaoSuportadoError,
 } from '../src/services/financas';
 import { TransferenciaCriacao, TransferenciaFinanceira } from '../src/types/financas';
 
@@ -297,12 +297,16 @@ describe('lerLancamentos com pernas de transferência', () => {
       .toThrow(LancamentoNaoSuportadoError);
   });
 
-  it('listarLancamentos valida a lista com as duas pernas', async () => {
-    fetchMock.mockResolvedValue(resposta([
-      perna({ id: 40, direcaoTransferencia: 'SAIDA' }),
-      perna({ id: 41, contaId: 15, direcaoTransferencia: 'ENTRADA' }),
-    ]));
-    const lista = await listarLancamentos(SERVER, TOKEN);
-    expect(lista.map(item => item.direcaoTransferencia)).toEqual(['SAIDA', 'ENTRADA']);
+  it('consultarLancamentos valida a página com as duas pernas', async () => {
+    fetchMock.mockResolvedValue(resposta({
+      itens: [
+        perna({ id: 40, direcaoTransferencia: 'SAIDA' }),
+        perna({ id: 41, contaId: 15, direcaoTransferencia: 'ENTRADA' }),
+      ],
+      proximoCursor: null,
+      temMais: false,
+    }));
+    const pagina = await consultarLancamentos(SERVER, TOKEN);
+    expect(pagina.itens.map(item => item.direcaoTransferencia)).toEqual(['SAIDA', 'ENTRADA']);
   });
 });

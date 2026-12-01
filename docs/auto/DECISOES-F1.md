@@ -901,3 +901,153 @@
   estado do componente (sem query string), como no web (D176).
 - **401 dos providers, cache HTTP, backup do token e chave sem Web Crypto:** seguem com **F1-T10-mobile/3.4/LGPD**,
   como nas telas anteriores; a tela de Contas cobre o próprio 401 também na leitura de saldos.
+
+## F1-T06-mobile (2026-12-01) — consulta paginada, filtros, lote e histórico
+
+> Spec `F1-T06-lista-de-lancamentos` (§8 é o contrato; `-api`/`-web` concluídas). A lista de Lançamentos migra da
+> rota legada para `/consulta`, com *pull to refresh*, "Carregar mais", filtros em bottom sheet, seleção com as
+> quatro ações em lote e histórico em tela própria. Tarefa de risco (dinheiro/contrato/sessão): decisões abaixo,
+> sem espera de aprovação (modo autônomo), com `reviewer`/`security-auditor` e gate full obrigatórios.
+
+### D70 — Escopo e migração para `/consulta`; `listarLancamentos` sai do serviço
+- **Contexto:** a tela chamava `GET /api/financas/lancamentos` (array, teto de 1.000 e 422 acima disso). A spec
+  §8.1 manda os clientes novos usarem `/consulta`; a rota legada continua na API só para clientes antigos até a
+  F1-T10 (D194/D202 do web).
+- **Opções:** (a) manter as duas leituras e escolher em tempo de execução; (b) migrar a tela e remover
+  `listarLancamentos` do serviço; (c) manter `listarLancamentos` morto como fallback.
+- **Escolha:** (b). `lerLancamentos` **permanece** como validador dos itens (a consulta e o histórico reutilizam o
+  mesmo rigor, inclusive a falha fechada de `AJUSTE` até a F1-T07-mobile); `consultarLancamentos`,
+  `historicoLancamento` e `acoesEmLote` entram no serviço. Nenhum caminho do app chama a rota legada.
+- **Motivo:** evita um segundo caminho sem paginação e o 422 de 1.000 itens; a validação de item é compartilhada
+  em vez de duplicada. A rota antiga e o teto saem na limpeza/F1-T10, quando o contrato permitir.
+
+### D71 — Query da consulta: só filtros presentes, `limite` explícito e cursor opaco como veio
+- **Contexto:** o §8.2 define `de`/`ate` inclusivos, `contaId`/`categoriaId` positivos (raiz inclui filha no
+  servidor), `status`/`tipo` do contrato, `texto` NFC/`strip` até 100 e `cursor` opaco válido para os mesmos filtros.
+- **Escolha:** `consultarLancamentos(server, token, filtros, { limite?, cursor? })` sempre envia `limite` (padrão
+  50, validado em 1..100 antes do `fetch`) e só acrescenta cada filtro quando ele existe; `texto` em branco não
+  vira parâmetro, texto > 100 é recusado antes da rede, datas são validadas e `de > ate` falha no cliente; ids
+  precisam ser inteiros seguros positivos; `status`/`tipo` passam por allowlist; o cursor precisa ser string não
+  vazia e é devolvido **como veio** (só `encodeURIComponent`, que preserva base64url). Nenhum `usuarioId`/
+  `espacoId`; nenhum `Idempotency-Key` (GET).
+- **Motivo:** espelha a borda e o D193 sem enviar consulta que já nasce 400, sem descartar filtro em silêncio e
+  sem alterar o cursor que o servidor emitiu.
+
+### D72 — Leitura estrita do envelope; `temMais`/`proximoCursor` coerentes; AJUSTE continua fechado
+- **Contexto:** a consulta/histórico devolvem `{itens, proximoCursor, temMais}`; a tela usa `temMais` para o botão
+  e o cursor para a próxima página. Um envelope inconsistente (cursor nulo com `temMais=true`, ou cursor com
+  `temMais=false`) travaria ou faria o botão mentir.
+- **Escolha:** `lerConsulta`/`lerHistorico` recusam a resposta inteira fora do contrato: `itens` como lista (cada
+  item pelo rigor do DTO da F1-T03), `temMais` booleano, cursor nulo **exatamente** quando `temMais=false` e
+  obrigatório quando `temMais=true`. Os eventos do histórico exigem `id`/`autorUsuarioId` seguros (autor pode ser
+  nulo), `ocorridoEm` ISO-8601, `operacao` não vazia e `antes`/`depois` objeto ou nulos. `AJUSTE` continua
+  disparando `LancamentoNaoSuportadoError` na consulta até a F1-T07-mobile.
+- **Motivo:** falhar fechado é mais honesto que esconder um item ou exibir um "Carregar mais" sem próxima página;
+  o DTO da F1-T03 é reutilizado, sem novo contrato de item.
+
+### D73 — Lista em `FlatList`: página 50, dedupe por id e recarga da primeira página
+- **Contexto:** a F1-T03 deixou a lista em `ScrollView` sem virtualização (dívida D45) e a rota legada podia
+  devolver 1.000 itens; o keyset não é snapshot (D193).
+- **Escolha:** primeira carga sem cursor com `limite=50`; "Carregar mais lançamentos" envia o `proximoCursor` como
+  veio, **anexa** os novos itens e deduplica por id (defesa contra repetição/edição entre páginas); o botão
+  desaparece em `temMais=false`. Qualquer recarga (pull-to-refresh, filtros aplicados/limpos, pós-escrita e
+  pós-lote) carrega a **primeira página sem cursor** e limpa a seleção (as versões foram relidas). O resumo diz
+  "N lançamentos carregados" (D197 do web), nunca um total. A lista é uma `FlatList` com header
+  (`keyExtractor` por lançamento/`grupoId`), resolvendo a dívida de virtualização; o formulário aberto fica no
+  header da lista e o pull-to-refresh continua desabilitado com ele aberto (D43).
+- **Motivo:** cumpre RF-03/CA1 sem `COUNT`, limita o que é montado na tela e não deixa a lista voltar à rota sem
+  teto. A recarga da primeira página é a operação que o cliente já faz depois de escrever (D189/D193).
+
+### D74 — Filtros em bottom sheet: rascunho em memória, validação local e `errors[]` no campo
+- **Contexto:** a spec §9 pede filtros em *bottom sheet*; o texto busca descrição/observação e é dado do usuário
+  (W4/D196 do web). `de > ate` é 400 em `ate`; `texto` > 100 é 400 no campo.
+- **Escolha:** sheet com período (`CampoData`), conta (as arquivadas carregadas também são filtro — RN-015),
+  categoria (caminho; raiz inclui filhas no servidor), status, tipo e texto; "Aplicar filtros" recarrega a primeira
+  página e fecha o sheet no sucesso; "Limpar filtros" volta ao estado inicial. A validação local espelha a borda
+  (`de`/`ate` válidos, `de > ate` no campo `ate`, texto até 100). Um 400 com `errors[]` mantém o sheet aberto com
+  a mensagem no campo **e** mantém o recorte/lista anterior (não aplica um filtro inválido); o servidor continua a
+  autoridade. Os filtros vivem só no estado da tela e o texto só em memória — nada em `AsyncStorage`/
+  `SecureStore` (teste negativo). Um `CampoData` parcial emite nulo (como no formulário): não vira filtro e o
+  campo sinaliza "Data inválida." no blur — a data incompleta nunca é enviada.
+- **Motivo:** evita uma consulta que já nasce 400, deixa o erro onde o usuário corrige e não persiste busca/dado
+  financeiro. O recorte anterior permanece visível enquanto o sheet está aberto, sem "piscar" uma lista vazia.
+
+### D75 — Seleção em lote: só lançamentos simples, teto 100, natureza única e versão lida
+- **Contexto:** o lote é atômico, aceita 1..100 `{id, versao}` e `MUDAR_CATEGORIA` exige a natureza de cada item;
+  a transferência é uma unidade em par (D198) e não pode ser editada por lançamento.
+- **Escolha:** checkbox só nos lançamentos simples (a linha de transferência não tem, e "Selecionar todos" ignora
+  o par); teto de 100 no cliente com aviso ao selecionar o 101º e ao "Selecionar todos" (seleciona os primeiros
+  100 e avisa); `MUDAR_CATEGORIA` só habilita com **uma** natureza na seleção e oferece as categorias **ativas**
+  daquela natureza (D199 do web); o corpo `itens[{id, versao}]` é montado na ordem da lista a partir dos itens
+  carregados (versão atual) e tem o teto reaplicado no domínio/serviço; sem `Idempotency-Key` (D189) — a `versao`
+  é a barreira.
+- **Motivo:** evita lote que nasce 400/422 e nunca reaplica uma versão velha; a transferência continua sendo
+  editada/excluída em par pela rota própria. Os testes cobrem o teto, a exclusão da transferência e o corpo exato.
+
+### D76 — Ações e erros do lote
+- **Escolha:** "Marcar pago" usa a data civil de **hoje** do aparelho (`dataHojeApi`, como o web) em `pagoEm`;
+  "Marcar pendente"/"Excluir" não enviam `pagoEm`/`categoriaId`; "Mudar categoria" envia só `categoriaId`;
+  "Excluir selecionados" pede confirmação e a operação é atômica. Sucesso mostra `afetados`, limpa seleção e
+  recarrega a primeira página. `409`/`404` limpam a seleção, saem do modo de seleção, recarregam e explicam;
+  `429` mantém a seleção e bloqueia as ações pelo `Retry-After` (o servidor decide a cota por item); `422` de
+  `MUDAR_CATEGORIA` mantém a seleção e o sheet aberto com `errors[categoriaId]`; `400`/5xx mantêm a seleção e
+  mostram a mensagem; `401` descarta formulário, chave, seleção, lista, filtros, histórico e chama `expire`.
+- **Motivo:** cumpre D200 do web sem reaplicar versões velhas; o 429 é o único erro em que tentar de novo com a
+  mesma seleção faz sentido. O sucesso só traz `afetados`, então a recarga é obrigatória.
+
+### D77 — Histórico em tela própria, sem rota/deep link
+- **Contexto:** a RN-112 pede o histórico de alterações por lançamento/perna; a trilha devolve snapshots
+  `antes`/`depois` e nunca IP/UA. A spec §9 pede "histórico em tela própria".
+- **Opções:** (a) diálogo (como o web); (b) rota/stack nova com `id` em deep link; (c) tela própria **dentro da
+  aba** (header e "Voltar" próprios, como o formulário), sem URL.
+- **Escolha:** (c). O botão "Histórico" abre a tela daquele lançamento/perna; a linha consolidada de transferência
+  abre a perna `SAIDA` (ou `ENTRADA`, se faltar), agora disponível em `pernaSaidaId`/`pernaEntradaId` do objeto
+  consolidado (fixture exata de `transferencias-dominio.test.ts` acrescentada com os dois campos, sem remover
+  asserção). A tela mostra operação, `ocorridoEm` no fuso do aparelho, autor (`Você`/`Usuário #id`/`Autor não
+  disponível`) e **só** os campos conhecidos com `antes → depois` (`—` para nulo; dinheiro com a moeda do evento;
+  conta/categoria como `#id`), com "Carregar mais histórico" pelo cursor. `404` tem mensagem própria ("Este
+  lançamento não existe mais...") e retry; `401` chama `expire`; nada em storage. Os snapshots são reduzidos aos
+  campos conhecidos **no serviço**: `ip`/`userAgent`/`espacoId` não entram no modelo e nunca são renderizados.
+- **Motivo:** não muda navegação/deep link existente (critério de escalonamento) nem coloca id opaco em URL (M3);
+  a tela fica independente de rotas e o estado da lista é preservado no "Voltar" (sem recarregar). Os campos
+  conhecidos evitam JSON cru e ampliação de PII.
+
+### D78 — Acessibilidade e nomes de controles
+- **Escolha:** checkboxes com `accessibilityRole="checkbox"` e estado `checked/disabled`; chips dos filtros com
+  `accessibilityLabel` próprio do grupo ("Filtrar por status …", "Filtrar pela conta …", "Filtrar pela categoria
+  …") para não colidir com os badges da lista; ações "Selecionar" / "Concluir seleção" / "Cancelar seleção" /
+  "Selecionar todos" com rótulos distintos; o botão de confirmar exclusão do lote é "Confirmar exclusão" (o da
+  barra é "Excluir selecionados"), evitando dois controles com o mesmo nome acessível; mensagens em região viva.
+- **Motivo:** WCAG 2.4.3/3.3.1 e o padrão das telas anteriores; um leitor de tela não deve encontrar dois botões
+  com o mesmo nome para ações diferentes.
+
+### D79 — Migração dos testes/fixtures, sem enfraquecer cobertura
+- **Contexto:** os testes da F1-T03/T04/F1-T05 mockavam a rota legada em array e o texto do resumo "N lançamentos".
+- **Escolha:** os mocks de `lancamentos.test.tsx`/`transferencias.test.tsx`/`financas.test.tsx` passaram a
+  responder `/api/financas/lancamentos/consulta` com `{itens, proximoCursor, temMais}` (novo helper `consulta`);
+  os testes de `listarLancamentos` viraram `consultarLancamentos` com a **mesma** cobertura de URL/validação/401/
+  429; o teste do `422 CONSULTA_MUITO_AMPLA` da rota legada virou um `400 VALOR_INVALIDO` da consulta mantendo as
+  assertivas (mensagem do servidor + sem lista + retry); o texto do resumo virou "N lançamentos carregados" (D197)
+  nos dois pontos que o asserted. Nenhuma asserção foi removida ou afrouxada; a cobertura subiu de 425 para **478
+  testes** (53 novos) em **40 suítes**.
+- **Novos testes:** `tests/consulta-lancamentos-dominio.test.ts` (12: normalização/validação de filtros, resumo,
+  histórico/autor/campos/valores, seleção/teto/natureza/itens do lote), `tests/financas-consulta-servico.test.ts`
+  (14: query/cursor/limites, envelope, histórico sem PII, lote por ação/sem chave/erros), `tests/data.test.ts`
+  (+2 de `formatarDataHoraApi`), `tests/lancamentos-consulta.test.tsx` (18: paginação/refresh/virtualização,
+  filtros/limpar/`de>ate`/`errors[ate]`, seleção/teto/transferência, as quatro ações com corpo exato, 409/404/
+  422/400/429/401 e storage zero) e `tests/lancamentos-historico.test.tsx` (7: antes/depois sem IP/UA, perna da
+  transferência, cursor, 404/401, Voltar sem recarregar e storage zero).
+- **Motivo:** os testes acompanham o contrato que a tarefa migra; a cobertura de comportamento existente continua
+  inteira e ganha os cenários novos.
+
+### D80 — Evidência, limites e pendências
+- **Evidência:** `npm run verify` **full verde** em 2026-12-01 — **40 suítes / 478 testes**, typecheck, lint e
+  export Web/iOS/Android; nenhum teste existente enfraquecido; sem dependência nova e sem arquivo do web editado.
+- **Limites/pendências:** o keyset não é snapshot — editar a `data`/excluir entre páginas pode pular/duplicar e
+  por isso toda escrita recarrega a primeira página (D193); a busca é full scan no servidor e vai na query
+  (`?texto=`) — o access log do Nginx pode registrá-la (**R21 do web**, dono infraestrutura/F1-T10, sem mudança de
+  contrato); `AJUSTE` continua falhando fechado até a **F1-T07-mobile**; a rota legada, o teto de 1.000 e o header
+  `Deprecation` saem na **F1-T10**; a validação em aparelho físico (teclado/sheets, leitor de tela, seleção com
+  100 itens e hits de toque) segue com o dono; o 429 continua por instância (DD-02) e os gaps de 401 dos
+  providers/cache/backup seguem com **F1-T10-mobile/3.4/LGPD**.
+- **Motivo:** registrar o que não foi provado evita promoção sem prova e deixa as tarefas donas explícitas.

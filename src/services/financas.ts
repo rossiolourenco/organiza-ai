@@ -7,16 +7,26 @@ import {
 import {
   pagoEmValido, tipoLancamentoFinanceiroValido, valorLancamentoValido,
 } from '../domain/financas/lancamentos';
+import { FILTROS_VAZIOS, normalizarTextoBusca } from '../domain/financas/consulta-lancamentos';
+import { MAX_ITENS_LOTE } from '../domain/financas/lote-lancamentos';
 import { direcaoTransferenciaValida, uuidValido } from '../domain/financas/transferencias';
 import { moedaValida } from '../domain/financas/dinheiro';
 import {
+  AcaoLoteLancamento,
+  AcaoLoteLancamentoRequisicao,
+  AcaoLoteLancamentoResposta,
   CategoriaFinanceira,
   CategoriaFinanceiraAtualizacao,
   CategoriaFinanceiraCriacao,
+  ConsultaLancamentosResposta,
   ContaFinanceira,
   ContaFinanceiraAtualizacao,
   ContaFinanceiraCriacao,
   ContaSaldo,
+  DadosLancamentoHistorico,
+  EventoHistoricoLancamento,
+  FiltrosLancamentos,
+  HistoricoLancamentoResposta,
   LancamentoFinanceiro,
   LancamentoFinanceiroAtualizacao,
   LancamentoFinanceiroCriacao,
@@ -384,10 +394,10 @@ function tipoNaoSuportado(item: unknown): boolean {
 }
 
 /**
- * Lê o corpo de `GET /api/financas/lancamentos` e recusa a lista inteira se algum item estiver fora
- * do contrato (mensagem genérica + "Tentar novamente" na tela, em vez de esconder o lançamento ou
- * quebrar a renderização). Um `AJUSTE` (tipo posterior) tem erro próprio para a tela explicar a
- * condição (D35/D44); a perna de transferência é aceita e consolidada na lista (F1-T04).
+ * Lê os itens da lista de lançamentos (rota legada e consulta) e recusa a lista inteira se algum item estiver fora
+ * do contrato (mensagem genérica + "Tentar novamente" na tela, em vez de esconder o lançamento ou quebrar a
+ * renderização). Um `AJUSTE` (tipo posterior) tem erro próprio para a tela explicar a condição (D35/D44) e
+ * continua falhando fechado até a F1-T07-mobile; a perna de transferência é aceita e consolidada (F1-T04).
  */
 export function lerLancamentos(body: unknown): LancamentoFinanceiro[] {
   if (!Array.isArray(body)) throw new Error('Resposta inesperada do servidor.');
@@ -397,14 +407,287 @@ export function lerLancamentos(body: unknown): LancamentoFinanceiro[] {
   return lancamentos;
 }
 
+/** Limite padrão da consulta/histórico (contrato: padrão 50, teto 100 — spec F1-T06 §8.2/§8.3). */
+export const LIMITE_CONSULTA_LANCAMENTOS = 50;
+
+const LIMITE_MAXIMO_CONSULTA = 100;
+
+const CONSULTA_LANCAMENTOS = `${LANCAMENTOS}/consulta`;
+const ACOES_EM_LOTE = `${LANCAMENTOS}/acoes-em-lote`;
+
+function limiteValido(limite: number): number {
+  if (!Number.isInteger(limite) || limite < 1 || limite > LIMITE_MAXIMO_CONSULTA) {
+    throw new Error('Limite inválido.');
+  }
+  return limite;
+}
+
+function idPositivo(valor: unknown): valor is number {
+  return typeof valor === 'number' && Number.isSafeInteger(valor) && valor > 0;
+}
+
+/** Cursor opaco: qualquer string não vazia volta como veio (codificada só para a URL). */
+function cursorValido(cursor: unknown): cursor is string {
+  return typeof cursor === 'string' && cursor.trim() !== '';
+}
+
 /**
- * `GET /api/financas/lancamentos` — rota de compatibilidade: devolve o array na ordem do servidor
- * (`data desc`, `id desc`), sem query. Filtros/paginação são da F1-T06 (`/lancamentos/consulta`).
+ * Lê o corpo de `GET /api/financas/lancamentos/consulta` (spec F1-T06 §8.2).
  *
- * Nenhum id de espaço/usuário vai no request: o servidor o deriva da sessão (RC-04).
+ * Recusa a resposta inteira fora do contrato: `itens` pelo mesmo rigor do DTO da F1-T03 (inclusive a falha fechada
+ * de `AJUSTE` até a F1-T07-mobile), `temMais` booleano e `proximoCursor` nulo exatamente quando `temMais=false`
+ * (com `temMais=true` o cursor é obrigatório, senão "Carregar mais" não teria como continuar).
  */
-export function listarLancamentos(server: string, token: string): Promise<LancamentoFinanceiro[]> {
-  return request<unknown>(server, LANCAMENTOS, {}, token).then(lerLancamentos);
+export function lerConsulta(body: unknown): ConsultaLancamentosResposta {
+  if (typeof body !== 'object' || body === null) {
+    throw new Error('Resposta inesperada do servidor.');
+  }
+  const resposta = body as Partial<ConsultaLancamentosResposta>;
+  const cursor = resposta.proximoCursor;
+  if (!Array.isArray(resposta.itens)
+    || typeof resposta.temMais !== 'boolean'
+    || !(cursor === null || typeof cursor === 'string')
+    || (resposta.temMais && (typeof cursor !== 'string' || cursor === ''))
+    || (!resposta.temMais && cursor !== null)) {
+    throw new Error('Resposta inesperada do servidor.');
+  }
+  return {
+    itens: lerLancamentos(resposta.itens),
+    proximoCursor: cursor,
+    temMais: resposta.temMais,
+  };
+}
+
+/**
+ * `GET /api/financas/lancamentos/consulta` — página do espaço em `data desc`/`id desc` (RF-032).
+ *
+ * A query leva **só** os filtros presentes (`de`/`ate` de calendário, `contaId`/`categoriaId` positivos,
+ * `status`/`tipo` do contrato, `texto` NFC/`strip` até 100) e sempre `limite` (1..100, padrão 50). O `cursor` é o
+ * `proximoCursor` da página anterior, devolvido como veio, válido para os **mesmos filtros** (D193). Nenhum id de
+ * espaço/usuário vai no request e nenhum valor é calculado aqui.
+ */
+export function consultarLancamentos(
+  server: string,
+  token: string,
+  filtros: FiltrosLancamentos = FILTROS_VAZIOS,
+  opcoes: { limite?: number; cursor?: string | null } = {},
+): Promise<ConsultaLancamentosResposta> {
+  const limite = limiteValido(opcoes.limite ?? LIMITE_CONSULTA_LANCAMENTOS);
+  const parametros = [`limite=${limite}`];
+
+  if (filtros.de !== null) {
+    if (!dataApiValida(filtros.de)) throw new Error('Data inválida.');
+    parametros.push(`de=${filtros.de}`);
+  }
+  if (filtros.ate !== null) {
+    if (!dataApiValida(filtros.ate)) throw new Error('Data inválida.');
+    parametros.push(`ate=${filtros.ate}`);
+  }
+  if (filtros.de !== null && filtros.ate !== null && filtros.de > filtros.ate) {
+    throw new Error('Período inválido.');
+  }
+  if (filtros.contaId !== null) {
+    if (!idPositivo(filtros.contaId)) throw new Error('Conta inválida.');
+    parametros.push(`contaId=${filtros.contaId}`);
+  }
+  if (filtros.categoriaId !== null) {
+    if (!idPositivo(filtros.categoriaId)) throw new Error('Categoria inválida.');
+    parametros.push(`categoriaId=${filtros.categoriaId}`);
+  }
+  if (filtros.status !== null) {
+    if (filtros.status !== 'PAGO' && filtros.status !== 'PENDENTE') {
+      throw new Error('Status inválido.');
+    }
+    parametros.push(`status=${filtros.status}`);
+  }
+  if (filtros.tipo !== null) {
+    if (!tipoLancamentoFinanceiroValido(filtros.tipo)) throw new Error('Tipo inválido.');
+    parametros.push(`tipo=${filtros.tipo}`);
+  }
+  if (filtros.texto !== null && filtros.texto.trim() !== '') {
+    const texto = normalizarTextoBusca(filtros.texto);
+    if (texto === null) throw new Error('Texto de busca inválido.');
+    parametros.push(`texto=${encodeURIComponent(texto)}`);
+  }
+  const cursor = opcoes.cursor ?? null;
+  if (cursor !== null) {
+    if (!cursorValido(cursor)) throw new Error('Cursor inválido.');
+    parametros.push(`cursor=${encodeURIComponent(cursor)}`);
+  }
+
+  return request<unknown>(server, `${CONSULTA_LANCAMENTOS}?${parametros.join('&')}`, {}, token)
+    .then(lerConsulta);
+}
+
+/**
+ * Confere um evento do histórico (spec F1-T06 §8.3).
+ *
+ * Só os campos que a tela lê são validados: `id`/`autorUsuarioId` seguros (autor pode ser nulo), `ocorridoEm`
+ * instante ISO, `operacao` string e `antes`/`depois` objeto ou nulos. `ip`/`userAgent`/campos internos são
+ * ignorados — a tela só formata os campos conhecidos e nunca os renderiza.
+ */
+function eventoHistoricoValido(evento: unknown): evento is EventoHistoricoLancamento {
+  if (typeof evento !== 'object' || evento === null) return false;
+  const item = evento as Partial<EventoHistoricoLancamento>;
+  const snapshot = (valor: unknown): boolean =>
+    valor === null || (typeof valor === 'object' && valor !== null && !Array.isArray(valor));
+  return idPositivo(item.id)
+    && dataHoraIsoValida(item.ocorridoEm)
+    && (item.autorUsuarioId === null || idPositivo(item.autorUsuarioId))
+    && typeof item.operacao === 'string' && item.operacao.trim() !== ''
+    && snapshot(item.antes)
+    && snapshot(item.depois);
+}
+
+/** Campos de lançamento conhecidos do histórico (os mesmos que a tela sabe formatar). */
+const CAMPOS_HISTORICO: readonly string[] = [
+  'id', 'tipo', 'direcaoTransferencia', 'direcaoAjuste', 'descricao', 'valorCentavos', 'moeda',
+  'data', 'pagoEm', 'contaId', 'categoriaId', 'grupoTransferenciaId', 'observacao', 'versao',
+];
+
+/**
+ * Reduz um snapshot da trilha aos campos conhecidos do lançamento.
+ *
+ * A rota nunca devolve `ip`/`userAgent`/`espacoId` por contrato; se uma versão antiga do servidor devolver, esses
+ * valores **não** entram no modelo do app (defesa em profundidade — a tela também só renderiza campos conhecidos).
+ */
+function snapshotDoContrato(dados: DadosLancamentoHistorico | null): DadosLancamentoHistorico | null {
+  if (dados === null) return null;
+  const limpo: DadosLancamentoHistorico = {};
+  for (const campo of CAMPOS_HISTORICO) {
+    if (Object.prototype.hasOwnProperty.call(dados, campo)) limpo[campo] = dados[campo];
+  }
+  return limpo;
+}
+
+/** Lê o corpo de `GET /api/financas/lancamentos/{id}/historico` (envelope + eventos do contrato). */
+export function lerHistorico(body: unknown): HistoricoLancamentoResposta {
+  if (typeof body !== 'object' || body === null) {
+    throw new Error('Resposta inesperada do servidor.');
+  }
+  const resposta = body as Partial<HistoricoLancamentoResposta>;
+  const cursor = resposta.proximoCursor;
+  if (!Array.isArray(resposta.itens)
+    || typeof resposta.temMais !== 'boolean'
+    || !(cursor === null || typeof cursor === 'string')
+    || (resposta.temMais && (typeof cursor !== 'string' || cursor === ''))
+    || (!resposta.temMais && cursor !== null)
+    || !resposta.itens.every(eventoHistoricoValido)) {
+    throw new Error('Resposta inesperada do servidor.');
+  }
+  return {
+    itens: resposta.itens.map(evento => ({
+      id: evento.id,
+      ocorridoEm: evento.ocorridoEm,
+      autorUsuarioId: evento.autorUsuarioId,
+      operacao: evento.operacao,
+      antes: snapshotDoContrato(evento.antes),
+      depois: snapshotDoContrato(evento.depois),
+    })),
+    proximoCursor: cursor,
+    temMais: resposta.temMais,
+  };
+}
+
+/**
+ * `GET /api/financas/lancamentos/{id}/historico` — trilha em `id desc`, com limite/cursor e **sem IP/UA**
+ * (RF-033/RN-112). A leitura é append-only: não grava nada. O id é o do lançamento/perna carregado na lista e é
+ * recusado antes do `fetch` se estiver fora do contrato.
+ */
+export function historicoLancamento(
+  server: string,
+  token: string,
+  id: number,
+  opcoes: { limite?: number; cursor?: string | null } = {},
+): Promise<HistoricoLancamentoResposta> {
+  const limite = limiteValido(opcoes.limite ?? LIMITE_CONSULTA_LANCAMENTOS);
+  const parametros = [`limite=${limite}`];
+  const cursor = opcoes.cursor ?? null;
+  if (cursor !== null) {
+    if (!cursorValido(cursor)) throw new Error('Cursor inválido.');
+    parametros.push(`cursor=${encodeURIComponent(cursor)}`);
+  }
+  return request<unknown>(
+    server,
+    `${caminhoLancamento(id)}/historico?${parametros.join('&')}`,
+    {},
+    token,
+  ).then(lerHistorico);
+}
+
+const ACOES_LOTE: readonly AcaoLoteLancamento[] = [
+  'MARCAR_PAGO', 'MARCAR_PENDENTE', 'MUDAR_CATEGORIA', 'EXCLUIR',
+];
+
+/**
+ * Confere e monta o corpo do lote antes do `fetch` (defesa em profundidade sobre a tela).
+ *
+ * Exige ação do contrato, 1..100 itens com `id` positivo e `versao` inteira segura, sem ids repetidos;
+ * `pagoEm` (data civil) só em `MARCAR_PAGO` e `categoriaId` positivo só em `MUDAR_CATEGORIA`. Os demais campos
+ * são omitidos do corpo, nunca enviados sobrando. Não há `Idempotency-Key`: a `versao` de cada item é a barreira
+ * (RN-103/D189).
+ */
+function corpoDoLote(dados: AcaoLoteLancamentoRequisicao): AcaoLoteLancamentoRequisicao {
+  if (!dados || typeof dados !== 'object' || !ACOES_LOTE.includes(dados.acao)) {
+    throw new Error('Ação em lote inválida.');
+  }
+  if (!Array.isArray(dados.itens) || dados.itens.length < 1
+    || dados.itens.length > MAX_ITENS_LOTE) {
+    throw new Error('Seleção inválida.');
+  }
+  const vistos = new Set<number>();
+  const itens = dados.itens.map(item => {
+    if (typeof item !== 'object' || item === null
+      || !idPositivo(item.id)
+      || typeof item.versao !== 'number' || !Number.isSafeInteger(item.versao) || item.versao < 0
+      || vistos.has(item.id)) {
+      throw new Error('Item do lote inválido.');
+    }
+    vistos.add(item.id);
+    return { id: item.id, versao: item.versao };
+  });
+
+  if (dados.acao === 'MARCAR_PAGO') {
+    if (typeof dados.pagoEm !== 'string' || !dataApiValida(dados.pagoEm)) {
+      throw new Error('Data de pagamento inválida.');
+    }
+    return { acao: dados.acao, pagoEm: dados.pagoEm, itens };
+  }
+  if (dados.acao === 'MUDAR_CATEGORIA') {
+    if (!idPositivo(dados.categoriaId)) throw new Error('Categoria inválida.');
+    return { acao: dados.acao, categoriaId: dados.categoriaId, itens };
+  }
+  return { acao: dados.acao, itens };
+}
+
+/** Lê a resposta do lote (`{afetados}` inteiro seguro e não negativo). */
+export function lerAcaoLote(body: unknown): AcaoLoteLancamentoResposta {
+  if (typeof body !== 'object' || body === null) {
+    throw new Error('Resposta inesperada do servidor.');
+  }
+  const afetados = (body as Partial<AcaoLoteLancamentoResposta>).afetados;
+  if (typeof afetados !== 'number' || !Number.isSafeInteger(afetados) || afetados < 0) {
+    throw new Error('Resposta inesperada do servidor.');
+  }
+  return { afetados };
+}
+
+/**
+ * `POST /api/financas/lancamentos/acoes-em-lote` — atômico (spec F1-T06 §8.4).
+ *
+ * O sucesso devolve só `{afetados}`; o cliente **recarrega a primeira página** para ver as versões novas. Um item
+ * vencido/inexistente desfaz o lote inteiro (409/404 sem efeito) e a retentativa nunca reaplica as versões velhas.
+ */
+export function acoesEmLote(
+  server: string,
+  token: string,
+  dados: AcaoLoteLancamentoRequisicao,
+): Promise<AcaoLoteLancamentoResposta> {
+  const corpo = corpoDoLote(dados);
+  return request<unknown>(server, ACOES_EM_LOTE, {
+    method: 'POST',
+    body: JSON.stringify(corpo),
+  }, token).then(lerAcaoLote);
 }
 
 /**
