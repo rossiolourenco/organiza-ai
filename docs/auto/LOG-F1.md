@@ -100,6 +100,31 @@
 - **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T04 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
   `organiza-ai-web`).
 
+## F1-T05-mobile — saldos realizado/previsto ✅ (2026-12-01)
+
+- **Risco:** sim (valores de saldo e totais vindos de `GET /api/financas/saldos`).
+- **Spec:** `../organiza-ai-web/docs/specs/F1-T05-saldos.md` (Aprovada; §8 contrato, §8.2 decisões, §4 RN-010..015/
+  RN-080, §13 web como referência). ADR-0003 e `STACK.md` (“o app formata, não recalcula saldo”).
+- **Commits:** `737ae88` (entrega) e `b8ad981` (correções da rodada 1).
+- **Entregue:** `SaldosCard` na tela de Contas (sem rota/aba nova) com data de referência (primeira carga **sem
+  `data`**, campo com o `hoje` do servidor; "Hoje" sem `data`; "Ver saldo" com a data digitada), `incluirArquivadas`
+  sob demanda (RN-015), realizado/previsto por conta e os dois **totais literais do servidor** — nenhuma soma ou
+  conversão no cliente —, `—` só fora do contrato; erro dos saldos independente da lista com retry próprio e
+  `errors[data]` no campo; 401 no `expire`; recarga após escrita de conta e "Atualizar". Leitura estrita do §8 em
+  `src/services/financas.ts` (`lerSaldos`); domínio em `src/domain/financas/saldos.ts`.
+- **Revisão:** `reviewer` **aprovado com ressalvas** (4 baixos) e `security-auditor` **sem achado
+  bloqueante/alto/médio** (1 baixo). Corrigidos: digitação parcial da data preservada na primeira resposta, "Hoje"
+  deixa de fixar a data nas recargas de fundo (virada do dia), resposta fora de ordem descartada, valores por conta
+  ocultos durante a nova consulta e `errors[data]` sem anúncio duplicado.
+- **Gate:** `npm run verify` full **verde** (executor e orquestrador em `b8ad981`) — **36 suítes / 425 testes**,
+  typecheck, lint e export Web/iOS/Android.
+- **Limitações/pendências:** validação visual/leitor de tela em aparelho físico; `—` na tela não é exercitado porque a
+  leitura recusa fora do contrato antes de renderizar (prova no domínio); 404 de flag desligada segue como SM5
+  (F1-T10); dashboard/p95 e virtualização/paginação ficam com F1-T08/F1-T06; 401 dos providers, cache HTTP e backup do
+  token com F1-T10/3.4/LGPD. Sem dependência nova, sem migration e nenhum arquivo de Tarefas/shell alterado.
+- **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T05 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
+  `organiza-ai-web`).
+
 ## F1-T03-mobile — lançamentos (receita/despesa, pago/pendente) ✅ (2026-12-01)
 
 - **Risco:** sim (primeira tela com **valor de lançamento**, escrita financeira, `Idempotency-Key`, `versao` e
