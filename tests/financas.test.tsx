@@ -22,6 +22,7 @@ import NovoLancamento from '../app/(main)/financas/novoLancamento';
 import PlanejarFin from '../app/(main)/financas/planejar';
 import PerfilFin from '../app/(main)/financas/perfil';
 import ContasFin from '../app/(main)/financas/contas';
+import CategoriasFin from '../app/(main)/financas/categorias';
 import { sessionStorage } from '../src/services/sessionStorage';
 
 jest.mock('../src/services/sessionStorage', () => ({
@@ -43,6 +44,7 @@ const routes = {
   '(main)/financas/planejar': PlanejarFin,
   '(main)/financas/perfil': PerfilFin,
   '(main)/financas/contas': ContasFin,
+  '(main)/financas/categorias': CategoriasFin,
 };
 const user = { id: 1, nome: 'DEMO Teste', email: 'teste@demo.invalid', token: 'test-token', server: 'http://localhost:8080' };
 const fetchMock = jest.fn();
@@ -189,4 +191,28 @@ test('deep link /financas/contas com a flag desligada volta para o Início', asy
   await screen.findByText('Seu dia, com mais intenção.');
   expect(navigation.getPathname()).toBe('/home');
   expect(screen.queryByText('Sua primeira conta começa aqui')).toBeNull();
+}, 15000);
+
+test('Categorias é alcançável pelo Planejar e não vira uma sexta aba', async () => {
+  mockFetch(true);
+  const navigation = renderRouter(routes, { initialUrl: '/financas/planejar' });
+  await screen.findByText('Categorias');
+
+  for (const label of ['Resumo — aba', 'Lançamentos — aba', 'Lançamento rápido — aba', 'Planejar — aba', 'Perfil — aba']) {
+    expect(screen.getByLabelText(label)).toBeTruthy();
+  }
+  expect(screen.queryByLabelText('Categorias — aba')).toBeNull();
+
+  fireEvent.press(screen.getByLabelText('Categorias financeiras — abrir'));
+  await screen.findByText('Nenhuma categoria por aqui');
+  expect(navigation.getPathname()).toContain('/financas/categorias');
+  expect(screen.queryByLabelText('Categorias — aba')).toBeNull();
+}, 15000);
+
+test('deep link /financas/categorias com a flag desligada volta para o Início', async () => {
+  mockFetch(false);
+  const navigation = renderRouter(routes, { initialUrl: '/financas/categorias' });
+  await screen.findByText('Seu dia, com mais intenção.');
+  expect(navigation.getPathname()).toBe('/home');
+  expect(screen.queryByText('Nenhuma categoria por aqui')).toBeNull();
 }, 15000);

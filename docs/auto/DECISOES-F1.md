@@ -228,3 +228,131 @@
   F1-T02-mobile.
 - **Edição do saldo inicial depois de lançamentos:** regra da F1-T03 (spec §5); a tela hoje permite
   editar como o contrato manda.
+
+## F1-T02-mobile (2026-12-01) — categorias financeiras
+
+### D18 — Categorias na rota oculta + hub do Planejar
+- **Contexto:** o app tem cinco abas fixas (ADR-0003) e a tela de categorias é mais uma tela de negócio
+  alcançada a partir de "bases" do módulo. O cartão "Categorias — em breve" da F1-T01 existia justamente
+  para esta tarefa.
+- **Opções:** (a) trocar uma aba; (b) rota `app/(main)/financas/categorias.tsx` com `href: null` e cartão no
+  `Planejar`; (c) modal a partir de Contas.
+- **Escolha:** (b). O cartão do Planejar vira navegável (`Categorias financeiras — abrir`) e a `_layout` das
+  abas registra `categorias` com `href: null`; as cinco abas e o destino de `/financas` não mudam.
+- **Motivo:** repete a decisão D1/ADR-0003 sem criar sexta aba nem mudar o shell; o Planejar é o hub das
+  telas de configuração do módulo.
+
+### D19 — Lista plana com `incluirArquivadas=true`, filtro de exibição ligado por padrão
+- **Contexto:** RF-03 devolve a lista **plana** ordenada por natureza/raiz/nome; o web monta os dois níveis
+  no cliente e o filtro "Mostrar arquivadas" vem ligado para explicar o nome reservado (D62/D64 do web).
+- **Escolha:** uma chamada `listarCategorias(server, token, true)`; a árvore é montada por
+  `agruparCategorias` e o toggle só filtra o que está em memória (não chama a API). A contagem de
+  subcategorias de cada raiz usa a lista completa, inclusive as arquivadas (D70 do web); o filtro não
+  inventa raiz quando a filha está oculta.
+- **Motivo:** menos chamadas, uma única fonte de ordenação/`versao` (o servidor) e o mesmo comportamento do
+  web. O toggle é preferência de tela, não dado financeiro: nada é persistido.
+
+### D20 — `PUT` só com nome/cor/ícone + `versao`
+- **Contexto:** RC-04 aceita `natureza`/`categoriaPaiId` como opcionais e exige o valor atual quando
+  presentes; `categoriaPaiId: null` explícito numa filha é 400. A tela não move categoria de nível.
+- **Escolha:** o tipo `CategoriaFinanceiraAtualizacao` tem só `nome`, `cor`, `icone` e `versao`; em edição a
+  natureza e o nível aparecem como texto fixo ("Despesa · Subcategoria de X") e não entram no corpo.
+- **Motivo:** omitir é permitido e elimina a classe inteira de 400/422 por divergência, sem alterar nada.
+  Mesma decisão D63 do web.
+
+### D21 — `Idempotency-Key` por envio (padrão da F1-T01)
+- **Contexto:** RN-100/101 exigem a chave na criação e o replay do mesmo conteúdo; a F1-T01 já provou a
+  mecânica na tela de Contas.
+- **Escolha:** `chaveDoEnvio` guarda `{chave, impressao: JSON.stringify(dados)}`; reusa na retentativa do
+  mesmo payload, renova quando qualquer campo muda, descarta após sucesso, no 401 e no 422
+  `CHAVE_IDEMPOTENCIA_REUTILIZADA` (5xx/rede/429 preservam). Trava síncrona `enviando` impede duas criações
+  no mesmo frame; a chave só é enviada no `POST`.
+- **Motivo:** uma única convenção de escrita financeira no módulo (D3/D65 do web); a chave não é segredo e
+  um conteúdo divergente responde 422, nunca grava outra categoria.
+
+### D22 — 409 `CATEGORIA_DUPLICADA` explicado com a lista carregada, sem mexer no tradutor
+- **Contexto:** a unicidade não libera o nome ao arquivar; o web passou a mostrar as arquivadas por padrão e
+  acrescenta ao 409 a explicação de que o nome está reservado (D64/D71 do web). O `traduzirErroApi` do app
+  tem precedência de `code` sobre `message` para códigos conhecidos.
+- **Opções:** (a) só exibir a mensagem do servidor; (b) acrescentar o sufixo na tela quando existir categoria
+  arquivada com o mesmo nome no mesmo nível; (c) criar uma mensagem nova por `code` em `problema-api.ts`.
+- **Escolha:** (b). A tela usa `arquivadaComMesmoNome` (NFC + `trim`, sensível a caixa, só para exibição) e
+  anexa "O nome está reservado por uma categoria arquivada neste nível: desarquive-a ou use outro nome."
+  **somente** quando há correspondência local; a base vem de `errors[nome]`/`message` do servidor. (c) foi
+  descartado para não sobrescrever a `message` específica do servidor com um texto genérico.
+- **Motivo:** evita o impasse sem mudar o comportamento das Contas e mantém o servidor como autoridade da
+  unicidade. Os demais 409 (`CATEGORIA_COM_SUBCATEGORIAS`, `CATEGORIA_ARQUIVADA`, `CATEGORIA_COM_LANCAMENTOS`
+  na F1-T03) são exibidos pela `message` do Problem Details, sem inventar regra local.
+
+### D23 — Validação da resposta no rigor das contas, inclusive auto-referência
+- **Contexto:** `id`/`categoriaPaiId` são interpolados em URLs e definem a árvore; um item truncado poderia
+  esconder a categoria (pai inexistente) ou montar uma URL estranha.
+- **Escolha:** `lerCategorias` valida cada item (`id` seguro/positivo, `nome` string, `natureza` do contrato,
+  `categoriaPaiId` nulo ou inteiro seguro **diferente do próprio id**, `cor`/`icone` no formato do contrato,
+  `arquivada`, `versao` e timestamps ISO) e **falha a lista inteira** com a mensagem genérica + "Tentar
+  novamente". Respostas de escrita não são consumidas pela tela (ela recarrega a lista), então não ganharam
+  cópia do validador.
+- **Motivo:** repetir D12/D17; esconder um item em silêncio seria pior que pedir para recarregar. A
+  auto-referência é o `CHECK` da V010 e, sem ela, a categoria sumiria da árvore.
+
+### D24 — Ícones: slug do contrato mapeado para o Feather, desconhecido vira cor
+- **Contexto:** o backend grava slugs do vocabulário do web (`home`, `utensils`, `heart`, `shopping-bag`…),
+  que não são nomes do Feather; tentar renderizar o slug direto resultaria em ícone vazio.
+- **Escolha:** `iconesCategoria.ts` mantém um mapa explícito slug → Feather para o catálogo padrão, a lista de
+  opções do formulário usa os mesmos slugs e um slug atual desconhecido é preservado como "Atual (slug)". A
+  lista mostra a cor da categoria quando não há ícone conhecido.
+- **Motivo:** não inventa vocabulário nem quebra ao editar uma categoria criada por outro cliente; nenhum
+  valor/estado é derivado do ícone.
+
+### D25 — Agrupamento puro no domínio e limites registrados
+- **Contexto:** a árvore precisa ser testável sem montar a tela e o contrato não pagina (A3).
+- **Escolha:** `agruparCategorias(categorias, mostrarArquivadas)` é função pura em
+  `src/domain/financas/categorias.ts` (seções despesa → receita, raízes/filhas na ordem do servidor,
+  contagens incluindo arquivadas) e `resumoSubcategorias` concentra o plural pt-BR.
+- **Motivo:** mesma lógica do `montarSecoes` do web (D62/D70), coberta por teste de domínio. A paginação
+  continua fora de escopo: quando entrar, uma filha cuja raiz ficou fora da página não pode desaparecer
+  (pendência registrada; hoje a API devolve todas as categorias). Mover categoria de nível também segue fora
+  de escopo (a relação é imutável após a criação).
+
+### D26 — 409/404 encerram a edição, 401 descarta a chave e 429 bloqueia pelo `Retry-After`
+- **Contexto:** a tela repete as regras de escrita da F1-T01 (D5/D6/D8/D16) numa segunda entidade.
+- **Escolha:** em edição, 409 (`CONFLITO_CONCORRENCIA`/`CATEGORIA_ARQUIVADA`/`CATEGORIA_DUPLICADA`) e 404
+  fecham o formulário e recarregam preservando a mensagem; em ação, o mesmo encerra a edição da categoria
+  afetada. 401 fecha o formulário, descarta a chave e chama `expire(token)` (inclusive nas ações/recarga).
+  429 exibe a mensagem do servidor e bloqueia envio/edição/arquivamento/exclusão pelo valor real de
+  `Retry-After`; sem header, só a mensagem. Uma trava síncrona (`acaoEmVoo`) impede duas ações da lista no
+  mesmo frame (arquivar/excluir duas vezes). Nenhum dado vai para `AsyncStorage`/`SecureStore` (teste
+  negativo) e nenhum valor financeiro é calculado.
+- **Motivo:** não manter uma versão velha oferecendo "Salvar alterações"; não deixar chave/dado digitado
+  vivos após sessão encerrada; respeitar o servidor sem contador inventado. Coberto por testes de 409/404/401/
+  429, duplo envio e storage zero.
+
+### D27 — `nomeTextoValido(max)` compartilhado entre contas e categorias
+- **Contexto:** a validação de nome (NFC, sem controle/invisíveis/`<`/`>`, ao menos uma letra/número) é
+  sensível a segurança e não deve ser copiada; o limite muda (80 em contas, 60 em categorias — RC-03).
+- **Escolha:** `src/domain/financas/contas.ts` extrai `nomeTextoValido(nome, max)`; `nomeContaValido` delega
+  com 80 e `nomeCategoriaValido` com `NOME_MAXIMO_CATEGORIA = 60`. O fallback sem classes Unicode e as
+  mensagens de formulário continuam iguais.
+- **Motivo:** uma única implementação da regra, com o teste existente de contas mantido e o de categorias
+  cobrindo 60/61; nenhum comportamento de Contas mudou.
+
+## Pendências registradas na F1-T02-mobile
+
+- **Validação em aparelho físico (dono):** conferir teclado sobre o formulário, leitor de tela nos grupos de
+  natureza/categoria principal/cor/ícone, chips de raiz longa e a confirmação de exclusão. Os testes cobrem
+  comportamento, não o visual.
+- **Paginação/teto da lista (A3):** a tela renderiza todas as categorias devolvidas (36 padrão + criação do
+  usuário), sem paginação; quando a API paginar, a filha cuja raiz ficou fora da página precisa de raiz
+  sintética/seção própria. Gatilho F1-T06/Fase 4 (mesma pendência do web).
+- **Mover categoria de nível:** fora de escopo (relação imutável); a tela explica que natureza/nível não mudam
+  e oferece excluir + recriar.
+- **Categorias com lançamentos (F1-T03):** a tela exibirá a `message` do 409 `CATEGORIA_COM_LANCAMENTOS` como
+  qualquer outro 409, sem regra local antecipada.
+- **Ícones fora do catálogo:** um slug desconhecido (criado por outro cliente) é preservado na edição, mas a
+  lista mostra só a cor até o mapa ganhar o slug.
+- **429 por instância:** o contador do servidor é em memória por instância (DD-02); a tela respeita o header
+  recebido. Pendência de infraestrutura.
+- **401 em chamadas diretas dos providers:** continua com F1-T10-mobile; a tela de Categorias cobre o próprio
+  401 como a de Contas.
+- **Chave de idempotência sem Web Crypto (D7):** o fallback documentado continua valendo; trocar por fonte
+  criptográfica exige dependência nova — decisão do dono.

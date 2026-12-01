@@ -2,14 +2,14 @@ import React from 'react';
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
-import { Badge, Label, PremiumCard, Row, Screen } from '../../components/ui';
+import { Label, PremiumCard, Row, Screen } from '../../components/ui';
 import { tokens, useTheme } from '../../theme/ThemeProvider';
 import { ModuloSeletor } from './ModuloSeletor';
 
 /**
- * Hub do Planejar (F1-T01): a primeira tela real de Finanças é Contas. As demais entram nas próximas
- * tarefas; o cartão "em breve" é honesto e não abre uma tela vazia. A navegação para Contas usa a rota
- * oculta `app/(main)/financas/contas.tsx`, sem adicionar aba à barra (ADR-0003).
+ * Hub do Planejar (F1): a primeira tela real de Finanças foi Contas e agora Categorias entra pelo
+ * mesmo lugar. A navegação usa as rotas ocultas `app/(main)/financas/{contas,categorias}.tsx`, sem
+ * adicionar aba à barra (ADR-0003).
  */
 export default function PlanejarScreen() {
   const router = useRouter();
@@ -33,19 +33,20 @@ export default function PlanejarScreen() {
       </Row>
     </PremiumCard>
 
-    <PremiumCard>
+    <PremiumCard onPress={() => router.push('/financas/categorias')}
+      accessibilityLabel="Categorias financeiras — abrir">
       <Row style={{ flexWrap: 'nowrap', justifyContent: 'space-between' }}>
         <Row style={{ flexWrap: 'nowrap', flex: 1 }}>
-          <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: colors.surfaceSecondary,
+          <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: colors.primarySoft,
             alignItems: 'center', justifyContent: 'center' }}>
-            <Feather name="tag" size={18} color={colors.muted} />
+            <Feather name="tag" size={18} color={colors.primary} />
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Label size="subtitle" weight="bold">Categorias</Label>
-            <Label muted size="caption">Chegam na próxima tarefa de Finanças, junto dos lançamentos.</Label>
+            <Label muted size="caption">Organize despesas e receitas em até dois níveis, com subcategorias.</Label>
           </View>
         </Row>
-        <Badge title="Em breve" tone="muted" />
+        <Feather name="chevron-right" size={20} color={colors.muted} />
       </Row>
     </PremiumCard>
 

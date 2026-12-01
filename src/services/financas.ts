@@ -1,8 +1,14 @@
 import { request } from './api';
 import { dataApiValida } from '../domain/financas/data';
 import { tipoContaValido } from '../domain/financas/contas';
+import {
+  categoriaPaiIdValido, corCategoriaValida, iconeCategoriaValido, naturezaCategoriaValida,
+} from '../domain/financas/categorias';
 import { moedaValida } from '../domain/financas/dinheiro';
 import {
+  CategoriaFinanceira,
+  CategoriaFinanceiraAtualizacao,
+  CategoriaFinanceiraCriacao,
   ContaFinanceira,
   ContaFinanceiraAtualizacao,
   ContaFinanceiraCriacao,
@@ -146,4 +152,130 @@ export function desarquivar(server: string, token: string, id: number): Promise<
 /** `DELETE /api/financas/contas/{id}` — 204; inexistente/outro espaço responde 404 (RF-07). */
 export function excluirConta(server: string, token: string, id: number): Promise<void> {
   return request<void>(server, `${CONTAS}/${id}`, { method: 'DELETE' }, token);
+}
+
+const CATEGORIAS = '/financas/categorias';
+
+/**
+ * Confere o item de categoria antes de a resposta virar árvore na tela.
+ *
+ * O `id` é interpolado nas URLs de escrita e o `categoriaPaiId` define o nível exibido; um campo com
+ * tipo errado poderia montar uma URL estranha, esconder a categoria (pai inexistente) ou quebrar a
+ * renderização. Só o que a tela lê é validado: `id` seguro e positivo, `nome` string, `natureza` do
+ * contrato, `categoriaPaiId` nulo ou inteiro seguro e diferente do próprio id (o `CHECK` da V010),
+ * `cor`/`icone` no formato do contrato, `arquivada`, `versao` e os timestamps ISO. O servidor
+ * continua sendo a autoridade do conteúdo.
+ */
+function categoriaValida(item: unknown): item is CategoriaFinanceira {
+  if (typeof item !== 'object' || item === null) return false;
+  const categoria = item as Partial<CategoriaFinanceira>;
+  return typeof categoria.id === 'number' && Number.isSafeInteger(categoria.id) && categoria.id > 0
+    && typeof categoria.nome === 'string'
+    && naturezaCategoriaValida(categoria.natureza)
+    && categoriaPaiIdValido(categoria.categoriaPaiId)
+    && categoria.categoriaPaiId !== categoria.id
+    && (categoria.cor === null
+      || (typeof categoria.cor === 'string' && corCategoriaValida(categoria.cor)))
+    && (categoria.icone === null
+      || (typeof categoria.icone === 'string' && iconeCategoriaValido(categoria.icone)))
+    && typeof categoria.arquivada === 'boolean'
+    && (categoria.arquivadoEm === null || dataHoraIsoValida(categoria.arquivadoEm))
+    && dataHoraIsoValida(categoria.criadoEm)
+    && dataHoraIsoValida(categoria.atualizadoEm)
+    && typeof categoria.versao === 'number' && Number.isSafeInteger(categoria.versao);
+}
+
+/**
+ * Lê o corpo de `GET /api/financas/categorias` e recusa a lista inteira se algum item estiver fora
+ * do contrato (mensagem genérica + "Tentar novamente" na tela, em vez de esconder a categoria ou
+ * quebrar a árvore).
+ */
+export function lerCategorias(body: unknown): CategoriaFinanceira[] {
+  if (!Array.isArray(body)) throw new Error('Resposta inesperada do servidor.');
+  const categorias = body.filter(categoriaValida);
+  if (categorias.length !== body.length) throw new Error('Resposta inesperada do servidor.');
+  return categorias;
+}
+
+/**
+ * `GET /api/financas/categorias` — ativas por padrão; `incluirArquivadas=true` inclui as arquivadas
+ * (RF-03). A lista é plana e ordenada por natureza, raiz e nome; a tela monta os dois níveis.
+ *
+ * Nenhum id de espaço/usuário vai no request: o servidor o deriva da sessão (RC-02).
+ */
+export function listarCategorias(
+  server: string,
+  token: string,
+  incluirArquivadas = false,
+): Promise<CategoriaFinanceira[]> {
+  return request<unknown>(
+    server,
+    `${CATEGORIAS}?incluirArquivadas=${incluirArquivadas ? 'true' : 'false'}`,
+    {},
+    token,
+  ).then(lerCategorias);
+}
+
+/**
+ * `POST /api/financas/categorias` com `Idempotency-Key` (RN-100). Repetir a mesma chave com o mesmo
+ * payload devolve o mesmo 201/corpo/`Location` sem criar de novo; por isso a tela reusa a chave na
+ * retentativa.
+ */
+export function criarCategoria(
+  server: string,
+  token: string,
+  dados: CategoriaFinanceiraCriacao,
+  idempotencyKey: string,
+): Promise<CategoriaFinanceira> {
+  if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim()) {
+    throw new Error('Chave de idempotência ausente.');
+  }
+  return request<CategoriaFinanceira>(server, CATEGORIAS, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(dados),
+  }, token);
+}
+
+/**
+ * `PUT /api/financas/categorias/{id}` — substitui nome/cor/ícone com a `versao` lida (RC-04/RN-103).
+ *
+ * O tipo do corpo não tem `natureza`/`categoriaPaiId`: eles são imutáveis e enviá-los só abriria a
+ * chance de 422/400 por divergência (D20).
+ */
+export function atualizarCategoria(
+  server: string,
+  token: string,
+  id: number,
+  dados: CategoriaFinanceiraAtualizacao,
+): Promise<CategoriaFinanceira> {
+  return request<CategoriaFinanceira>(server, `${CATEGORIAS}/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(dados),
+  }, token);
+}
+
+/** `POST /api/financas/categorias/{id}/arquivar` — idempotente, sem corpo (RF-08/RC-04). */
+export function arquivarCategoria(
+  server: string,
+  token: string,
+  id: number,
+): Promise<CategoriaFinanceira> {
+  return request<CategoriaFinanceira>(
+    server, `${CATEGORIAS}/${id}/arquivar`, { method: 'POST' }, token);
+}
+
+/** `POST /api/financas/categorias/{id}/desarquivar` — a categoria volta a ser editável (RF-08). */
+export function desarquivarCategoria(
+  server: string,
+  token: string,
+  id: number,
+): Promise<CategoriaFinanceira> {
+  return request<CategoriaFinanceira>(
+    server, `${CATEGORIAS}/${id}/desarquivar`, { method: 'POST' }, token);
+}
+
+/** `DELETE /api/financas/categorias/{id}` — 204; inexistente/outro espaço responde 404 (RF-07). */
+export function excluirCategoria(server: string, token: string, id: number): Promise<void> {
+  return request<void>(server, `${CATEGORIAS}/${id}`, { method: 'DELETE' }, token);
 }

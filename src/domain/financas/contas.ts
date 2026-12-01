@@ -40,15 +40,24 @@ export function tipoContaValido(valor: unknown): valor is TipoConta {
   return typeof valor === 'string' && (TIPOS_CONTA as readonly string[]).includes(valor);
 }
 
-/** `true` para nome não vazio, até 80 caracteres, com conteúdo real e sem caracteres de spoofing. */
-export function nomeContaValido(nome: string | null | undefined): boolean {
+/**
+ * Regra comum de nome financeiro (contas e categorias): não vazio, até `max` caracteres, com
+ * conteúdo real e sem caracteres de controle/invisíveis/`<`/`>`. Contas usam 80 e categorias 60
+ * (RC-03 das specs F1-T01/F1-T02); a autoridade continua sendo o servidor.
+ */
+export function nomeTextoValido(nome: string | null | undefined, max: number): boolean {
   if (typeof nome !== 'string') return false;
   const limpo = nome.trim();
-  if (!limpo || limpo.length > 80) return false;
+  if (!limpo || limpo.length > max) return false;
   if (CONTROLES_E_HTML.test(limpo) || INVISIVEIS.test(limpo)) return false;
   const regra = regraDeNome();
   // Sem classes Unicode no runtime, exige conteúdo latino (o servidor valida scripts completos).
   return regra ? regra.test(limpo) : CONTEUDO_LATINO.test(limpo);
+}
+
+/** `true` para nome de conta não vazio, até 80 caracteres, com conteúdo real e sem spoofing. */
+export function nomeContaValido(nome: string | null | undefined): boolean {
+  return nomeTextoValido(nome, 80);
 }
 
 /** `true` para `null`/ausente (cor opcional) ou `#RRGGBB`. */
