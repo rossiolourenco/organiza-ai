@@ -127,9 +127,10 @@
 ### D11 — Assinatura do threat model atualizada sem promoções sem prova
 - **Contexto:** o artefato assinado na F0 (§7) manda atualizar na primeira escrita financeira; ele ainda dizia que não
   havia escrita/`Idempotency-Key`, tela com saldo, rota financeira ou 401 fora de `Api.call`/`ModuloProvider`.
-- **Escolha:** atualizar M1/M2/M3/M4/M5, SM1/SM8/SM10 e reatribuir os itens não feitos. **M4** e **M3** foram
-  promovidos a `Mitigado` **somente para Contas**, com arquivo/teste na linha; **M1** continua `Parcial` (providers
-  fora da tela); **M5/SM8** viram `Aceito (RA8)`.
+- **Escolha:** atualizar M1/M2/M3/M4/M5, SM1/SM8/SM10 e reatribuir os itens não feitos. **M4** foi promovido a
+  `Mitigado` **somente para Contas**, com arquivo/teste na linha; **M3** continua `Parcial` (a tela não usa id de
+  deep link, mas o 404 alheio é prova do servidor); **M1** continua `Parcial` (providers fora da tela); **M5/SM8**
+  viram `Aceito (RA8)`.
 - **Reatribuições explícitas:** cache HTTP nativo e SM10/SM11/SM14 → **F1-T10-mobile**; SM2 → **3.4** (núcleo do
   transporte); SM12/RA2/RA6 e caches locais → **LGPD (com F1-T10-mobile)**; M8/R14/RA1 → decisão/checklist
   **F1-T10-mobile**; SM3/SM5 → **F1-T10-mobile**.
