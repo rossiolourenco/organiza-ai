@@ -216,9 +216,10 @@ versão corrigida após a auditoria da rodada 1.**
   `docs/auto/DECISOES-F1.md` D1–D9 e as correções D10+.
 - **Revisão F1-T02-mobile (2026-12-01, modo autônomo):** segunda tela de escrita (Categorias, sem valor
   monetário). **Nenhum item promovido**: M4 continua `Mitigado` com a prova também no `POST` de categorias;
-  M1/M2/M3 ganham a segunda tela na evidência. A alternativa de screenshot (RA8) não muda porque Categorias não
-  exibe valor. Evidência: gate full verde — 27 suítes/280 testes; testes citados em M1/M2/M3/M4; decisões
-  D18–D27 (entrega) e D28+ (rodada 1 de revisão).
+  M1/M2/M3 ganham a segunda tela na evidência. A decisão de screenshot (RA8) não muda, mas o **escopo** da exposição
+  foi ampliado aos **nomes livres de categoria** (que podem revelar dado sensível); a alternativa nativa
+  (`expo-screen-capture`/`FLAG_SECURE`) segue como decisão do dono. Evidência: gate full verde — 27 suítes/280 testes;
+  testes citados em M1/M2/M3/M4; decisões D18–D27 (entrega) e D28+ (rodada 1 de revisão).
 - **O que esta assinatura cobre:** a seção 8 do threat model do módulo (M1–M10) revisada contra o código e os testes
   do app; as ameaças/riscos descobertos na F0 (SM1–SM14); os riscos aceitos R14 e RA1–RA8; as duas primeiras telas
   financeiras (Contas e Categorias) e a evidência de gate da revisão F1 (27 suítes/280 testes). Ela declara o que o

@@ -44,7 +44,7 @@
   navegação do módulo).
 - **Spec:** `../organiza-ai-web/docs/specs/F1-T02-categorias-financeiras.md` (Aprovada; §8 é o contrato, §4/§6 e a
   entrega `-web` como referência). ADR-0003.
-- **Commits:** `269e54e` (entrega) e o commit local seguinte com as correções da rodada 1 de revisão/auditoria.
+- **Commits:** `269e54e` (entrega) e `6403335` (correções da rodada 1 de revisão/auditoria).
 - **Entregue:** `src/types/financas.ts` (DTOs de categoria); domínio em `src/domain/financas/categorias.ts`
   (nome/natureza/pai, `agruparCategorias`, `arquivadaComMesmoNome`, `resumoSubcategorias`); serviço em
   `src/services/financas.ts` (listar com `incluirArquivadas`, criar com `Idempotency-Key`, atualizar com `versao`,
@@ -59,9 +59,9 @@
   `Idempotency-Key` fora do POST (contas e categorias), 401 na carga testado e SM10 ajustado, guarda de id antes do
   `fetch` (`caminhoConta`/`caminhoCategoria`), RA8 ampliado a nomes livres de categoria e ramo inalcançável
   removido. Decisões D18–D27 (entrega) e D28–D33 (rodada 1).
-- **Gate:** `npm run verify` full **verde** (rodado pelo executor no commit de correções) — **27 suítes / 280
-  testes** (276 na entrega + 4 da rodada 1), typecheck, lint e export Web/iOS/Android. Nenhum teste existente
-  enfraquecido.
+- **Gate:** `npm run verify` full **verde** (rodado pelo executor e de novo pelo orquestrador em `6403335`) —
+  **27 suítes / 280 testes** (276 na entrega + 4 da rodada 1), typecheck, lint e export Web/iOS/Android. Nenhum teste
+  existente enfraquecido.
 - **Limitações/pendências:** validação visual/leitor de tela em aparelho físico; lista sem paginação (A3) e órfãs
   de página; mover categoria de nível fora de escopo; slug de ícone fora do catálogo mostra só a cor; 409
   `CATEGORIA_COM_LANCAMENTOS` (F1-T03) exibido pela `message`; 429 por instância (DD-02); observação para o
