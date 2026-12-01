@@ -476,6 +476,41 @@ describe('CategoriasScreen — criação', () => {
     expect(chaves[2]).not.toBe(chaves[1]);
   });
 
+  it('fecha e reabre o formulário com nova chave, mantendo o reuso na retentativa', async () => {
+    const chaves: string[] = [];
+    comModulos(async (_url, options) => {
+      if (options.method === 'POST') {
+        chaves.push((options.headers as Record<string, string>)['Idempotency-Key']);
+        return resposta({ message: 'Falha temporária.' }, 500);
+      }
+      return resposta([]);
+    });
+    renderCategorias();
+
+    await screen.findByText('Nenhuma categoria por aqui');
+    abrirNova();
+    digitarNome('Mercado');
+    fireEvent.press(screen.getByLabelText('Criar categoria'));
+    await waitFor(() => expect(chaves).toHaveLength(1));
+    await screen.findByText('Não foi possível concluir a ação agora. Tente novamente em alguns instantes.');
+
+    // Retentativa sem fechar: mesma chave.
+    fireEvent.press(screen.getByLabelText('Criar categoria'));
+    await waitFor(() => expect(chaves).toHaveLength(2));
+    expect(chaves[1]).toBe(chaves[0]);
+    await waitFor(() => expect(screen.getByLabelText('Cancelar').props.accessibilityState)
+      .toMatchObject({ disabled: false }));
+
+    // Fechar e reabrir é uma nova sessão de formulário: mesma payload, chave nova (D42).
+    fireEvent.press(screen.getByLabelText('Cancelar'));
+    await waitFor(() => expect(screen.queryByLabelText('Nome da categoria')).toBeNull());
+    abrirNova();
+    digitarNome('Mercado');
+    fireEvent.press(screen.getByLabelText('Criar categoria'));
+    await waitFor(() => expect(chaves).toHaveLength(3));
+    expect(chaves[2]).not.toBe(chaves[0]);
+  });
+
   it('não dispara duas criações em dois toques no mesmo frame', async () => {
     let tentativas = 0;
     let liberarPost!: (valor: unknown) => void;

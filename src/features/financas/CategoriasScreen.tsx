@@ -269,6 +269,7 @@ export default function CategoriasScreen() {
 
   function abrirNova() {
     if (acoesBloqueadas) return;
+    chavePendente.current = null;
     limparMensagens();
     setEditando(null);
     setPaiPadrao(null);
@@ -278,6 +279,7 @@ export default function CategoriasScreen() {
 
   function abrirSubcategoria(raiz: CategoriaFinanceira) {
     if (acoesBloqueadas || raiz.arquivada) return;
+    chavePendente.current = null;
     limparMensagens();
     setEditando(null);
     setPaiPadrao(raiz);
@@ -287,6 +289,7 @@ export default function CategoriasScreen() {
 
   function abrirEdicao(categoria: CategoriaFinanceira) {
     if (acoesBloqueadas || categoria.arquivada) return;
+    chavePendente.current = null;
     limparMensagens();
     setEditando(categoria);
     setPaiPadrao(null);
@@ -295,6 +298,9 @@ export default function CategoriasScreen() {
   }
 
   function fecharFormulario() {
+    // A chave vale só para a sessão do formulário aberta: fechar/abrir de novo renova o envio,
+    // mesmo com payload idêntico (D42). A retentativa sem fechar continua reusando a mesma chave.
+    chavePendente.current = null;
     setEditando(null);
     setPaiPadrao(null);
     setFormAberto(false);
@@ -322,6 +328,7 @@ export default function CategoriasScreen() {
 
   function removerEdicaoSeFor(categoriaId: number) {
     if (editando?.id !== categoriaId) return;
+    chavePendente.current = null;
     setEditando(null);
     setPaiPadrao(null);
     setFormAberto(false);

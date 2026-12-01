@@ -36,6 +36,7 @@ _Última atualização: 2026-12-01_
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T03-mobile (rodada 1): campos bloqueados durante o envio (achado médio); `Idempotency-Key` por sessão do formulário (limpa ao fechar/abrir em Lançamentos, Contas e Categorias, mantendo o reuso na retentativa); pull-to-refresh desabilitado com formulário aberto; erro tipado/mensagem própria de falha fechada para `TRANSFERENCIA`/`AJUSTE` com a flag `app.modulos.financas.habilitado=false` até F1-T04/T07-mobile; RA8 corrigido (descrição/observação também na criação); lista sem virtualização como dívida da F1-T06-mobile | `docs/auto/DECISOES-F1.md` (D41–D45), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T03-mobile: aba Lançamentos preenchida com carga conjunta de lançamentos/contas/categorias; lista na ordem do servidor com sinal pelo tipo, data pt-BR, pago/pendente por `pagoEm`; criação com `Idempotency-Key` e `pagoEm` = hoje quando pago; `PUT` com `versao`; categoria filtrada pela natureza; conta/categoria arquivada só na edição da que já usa; aviso de RN-014 sem bloquear; 409/404 encerram a edição, 413/422/429 pela `message`, 401 delega ao `expire`; leitura estrita do contrato F1-T03 (transferência/ajuste ficam para F1-T04/T07-mobile) | `docs/auto/DECISOES-F1.md` (D34–D40), spec `F1-T03` §8/§13 |
 | 2026-12-01 | F1-T02-mobile (rodada 1): confirmação de exclusão corrigida (arquivar subcategoria **não** libera excluir a raiz); prova de ausência da `Idempotency-Key` fora do POST (contas e categorias); 401 na carga (GET) testado e SM10 ajustado; guarda de id no ponto de interpolação (`caminhoConta`/`caminhoCategoria`); RA8 ampliado a nomes livres de categoria; ramo inalcançável removido; contagens alinhadas (F1-T01 223; F1-T02 280) | `docs/auto/DECISOES-F1.md` (D28–D33), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T02-mobile: Categorias em rota oculta (`href: null`) e hub do Planejar; lista única com `incluirArquivadas=true` e toggle ligado por padrão; árvore despesa → receita montada no cliente com contagem de arquivadas; `PUT` sem `natureza`/`categoriaPaiId`; `Idempotency-Key` só no POST com reuso por impressão; 409 `CATEGORIA_DUPLICADA` com sufixo de nome reservado por arquivada; validação de item no rigor das contas (inclusive auto-referência); slug de ícone mapeado para o Feather; 409/404 encerram a edição, 401 descarta a chave e 429 bloqueia pelo `Retry-After` | `docs/auto/DECISOES-F1.md` (D18–D27), spec `F1-T02` §8 |
@@ -119,18 +120,26 @@ _Última atualização: 2026-12-01_
   regra local antecipada; o 429 continua por instância (DD-02), como em Contas.
 - F1-T03-mobile (2026-12-01): a aba Lançamentos lista/cria/edita/exclui com `Idempotency-Key` no POST, `versao` no
   PUT, pago/pendente por `pagoEm`, aviso de RN-014 e conta/categoria arquivada só no histórico já usado. `npm run
-  verify` full **verde** (30 suítes / 339 testes, typecheck, lint e export Web/iOS/Android); commit local na
+  verify` full **verde** (30 suítes / 349 testes, typecheck, lint e export Web/iOS/Android); commit local na
   `fase/F1`, sem push. Nenhum teste existente foi alterado/desativado.
-- F1-T03-mobile (D35): a API já devolve `TRANSFERENCIA`/`AJUSTE` criados no web (com `categoriaId` nulo), mas esta
-  tela cobre o contrato F1-T03 (receita/despesa). Até **F1-T04-mobile/F1-T07-mobile**, a lista falha fechada com
-  "Tentar novamente" ao encontrar um desses tipos — não há exibição inventada nem descarte silencioso.
+- F1-T03-mobile (rodada 1): campos bloqueados durante o envio (achado médio), chave de idempotência por sessão do
+  formulário (limpa ao fechar/abrir em Lançamentos, Contas e Categorias), pull-to-refresh desabilitado com o
+  formulário aberto, mensagem própria de falha fechada para transferência/ajuste e cobertura de `pagoEm` na
+  edição/422 `CONSULTA_MUITO_AMPLA`. Decisões D41–D45; gate 30/349.
+- F1-T03-mobile (D35/D44): a API já devolve `TRANSFERENCIA`/`AJUSTE` criados no web (com `categoriaId` nulo), mas
+  esta tela cobre o contrato F1-T03 (receita/despesa). Até **F1-T04-mobile/F1-T07-mobile**, a lista falha fechada
+  com a mensagem "Esta versão do app ainda não exibe transferências ou ajustes. Atualize o app para ver todos os
+  lançamentos." e "Tentar novamente" — não há exibição inventada nem descarte silencioso. **A flag
+  `app.modulos.financas.habilitado` permanece `false` até as duas tarefas tratarem os tipos; elas são donas de
+  remover a falha fechada e o teste.**
 - F1-T03-mobile (F1-T06): a rota de compatibilidade `GET /api/financas/lancamentos` limita a 1.000 itens; acima
-  responde 422 `CONSULTA_MUITO_AMPLA`, exibido pela `message` com retry. Filtros/busca/paginação e saldos não existem
-  no app (F1-T06/F1-T05).
+  responde 422 `CONSULTA_MUITO_AMPLA`, exibido pela `message` com retry. A tela usa `ScrollView` **sem
+  virtualização** — dívida de performance aceita com dona **F1-T06-mobile**, que substitui a lista pela consulta
+  paginada (busca/"carregar mais"). Filtros/busca/paginação e saldos não existem no app (F1-T06/F1-T05).
 - F1-T03-mobile (RA8): a captura de tela/app switcher passa a expor **valor e descrição** de lançamentos na lista
-  (e a **observação** no formulário de edição), além do saldo de Contas e dos nomes de Categoria; risco segue
-  **aceito** (média severidade), decisão do dono sobre `expo-screen-capture`/blur/`FLAG_SECURE`, revisão em
-  F2/F1-T10.
+  **e no formulário (criação e edição, inclusive antes de salvar)** e a **observação** no formulário, além do
+  saldo de Contas e dos nomes de Categoria; risco segue **aceito** (média severidade), decisão do dono sobre
+  `expo-screen-capture`/blur/`FLAG_SECURE`, revisão em F2/F1-T10.
 - F1-T03-mobile: validação em aparelho físico pendente (teclado sobre o formulário de lançamento, leitor de tela nos
   grupos de tipo/conta/categoria e no switch "Já foi pago", aviso de RN-014, nomes longos na lista e confirmação de
   exclusão). Os testes cobrem comportamento, não o visual.
@@ -211,6 +220,10 @@ _Última atualização: 2026-12-01_
   (mesmo regex de invisíveis para a observação). Testes novos em
   `tests/{lancamentos,lancamentos-dominio,financas-lancamentos-servico}.test.*` + cenários de aba/flag em
   `tests/financas.test.tsx`; nenhum teste existente enfraquecido. Gate `npm run verify` full (typecheck, lint, Jest e
-  export) verde em 2026-12-01: **30 suítes / 339 testes**.
+  export) verde em 2026-12-01: **30 suítes / 349 testes**.
+- F1-T03-mobile (rodada 1): `LancamentosScreen` bloqueia o formulário inteiro durante o envio (D41), limpa a chave
+  de idempotência ao fechar/abrir o formulário nas três telas (D42), não oferece pull-to-refresh com o formulário
+  aberto (D43) e exibe erro tipado/mensagem própria para `TRANSFERENCIA`/`AJUSTE` (D44). RA8 documentado também
+  para a criação (D45); lista sem virtualização fica com F1-T06-mobile. Testes novos: 10 (349 no total).
 - A chave de idempotência e o `Retry-After` continuam sendo os mesmos utilitários da F1-T01; não há dependência
   nova nesta entrega.

@@ -1,6 +1,7 @@
 import { ApiError } from '../src/services/api';
 import {
-  atualizarLancamento, criarLancamento, excluirLancamento, lerLancamentos, listarLancamentos,
+  atualizarLancamento, criarLancamento, excluirLancamento, LancamentoNaoSuportadoError,
+  lerLancamentos, listarLancamentos,
 } from '../src/services/financas';
 import {
   LancamentoFinanceiro, LancamentoFinanceiroCriacao,
@@ -79,7 +80,6 @@ describe('listarLancamentos', () => {
       { ...lancamento, id: -1 },
       { ...lancamento, id: 1.5 },
       { ...lancamento, id: '71' },
-      { ...lancamento, tipo: 'TRANSFERENCIA' },
       { ...lancamento, tipo: 'receita' },
       { ...lancamento, descricao: 42 },
       { ...lancamento, valorCentavos: 0 },
@@ -106,6 +106,15 @@ describe('listarLancamentos', () => {
       expect(() => lerLancamentos([lancamento, invalido]))
         .toThrow('Resposta inesperada do servidor.');
     }
+  });
+
+  it('recusa tipos posteriores com erro próprio (D35), antes da validação genérica', () => {
+    for (const tipo of ['TRANSFERENCIA', 'AJUSTE']) {
+      expect(() => lerLancamentos([lancamento, { ...lancamento, id: 99, tipo }]))
+        .toThrow(LancamentoNaoSuportadoError);
+    }
+    expect(() => lerLancamentos([{ ...lancamento, tipo: 'RECEITA_ESTORNADA' }]))
+      .toThrow('Resposta inesperada do servidor.');
   });
 
   it('propaga 401 e 429 com Retry-After', async () => {

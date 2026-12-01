@@ -1,4 +1,5 @@
 import React from 'react';
+import { RefreshControl } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
@@ -308,6 +309,67 @@ describe('LancamentosScreen — lista', () => {
     await waitFor(() => expect(sessionStorage.write).toHaveBeenCalledWith(null));
     expect(screen.queryByText('Nenhum lançamento por aqui')).toBeNull();
   });
+
+  it('exibe o 422 CONSULTA_MUITO_AMPLA da rota de compatibilidade com retry', async () => {
+    let chamadas = 0;
+    comModulos(async (url) => {
+      if (url.endsWith('/api/financas/lancamentos')) {
+        chamadas += 1;
+        if (chamadas === 1) {
+          return resposta({
+            code: 'CONSULTA_MUITO_AMPLA',
+            message: 'Há mais de 1.000 lançamentos. Use a consulta filtrada.',
+          }, 422);
+        }
+        return resposta([almoco]);
+      }
+      if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
+      return resposta([alimentacao, restaurante]);
+    });
+    renderLancamentos();
+
+    await screen.findByText('Há mais de 1.000 lançamentos. Use a consulta filtrada.');
+    expect(screen.queryByText('Almoço')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Tentar novamente'));
+    await screen.findByText('Almoço');
+    expect(chamadas).toBe(2);
+  });
+
+  it('falha fechada com mensagem explícita para transferência/ajuste criado no web (D35)', async () => {
+    let chamadas = 0;
+    comModulos(async (url) => {
+      if (url.endsWith('/api/financas/lancamentos')) {
+        chamadas += 1;
+        if (chamadas === 1) {
+          return resposta([almoco, { ...almoco, id: 99, tipo: 'TRANSFERENCIA' }]);
+        }
+        return resposta([almoco]);
+      }
+      if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
+      return resposta([alimentacao, restaurante]);
+    });
+    renderLancamentos();
+
+    await screen.findByText(
+      'Esta versão do app ainda não exibe transferências ou ajustes. '
+      + 'Atualize o app para ver todos os lançamentos.');
+    expect(screen.queryByText('Almoço')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Tentar novamente'));
+    await screen.findByText('Almoço');
+    expect(chamadas).toBe(2);
+  });
+
+  it('não permite pull-to-refresh com o formulário aberto (protege o que foi digitado)', async () => {
+    comModulos(leituras());
+    renderLancamentos();
+
+    await screen.findByText('Almoço');
+    expect(screen.UNSAFE_queryAllByType(RefreshControl)).toHaveLength(1);
+
+    fireEvent.press(screen.getByLabelText('Novo'));
+    await screen.findByText('Novo lançamento');
+    expect(screen.UNSAFE_queryAllByType(RefreshControl)).toHaveLength(0);
+  });
 });
 
 describe('LancamentosScreen — criação', () => {
@@ -368,6 +430,38 @@ describe('LancamentosScreen — criação', () => {
     await act(async () => { liberarPost(resposta(lancamento({ descricao: 'Almoço' }), 201)); });
     await screen.findByText('Lançamento criado.');
     expect(screen.queryByLabelText('Descrição')).toBeNull();
+  });
+
+  it('bloqueia todos os campos enquanto o envio está em voo', async () => {
+    let liberarPost!: (valor: unknown) => void;
+    comEscrita(async (_url, options) => {
+      if (options.method === 'POST') {
+        return new Promise(resolve => { liberarPost = resolve; });
+      }
+      return resposta([]);
+    }, { lancamentos: [] });
+    renderLancamentos();
+
+    await screen.findByText('Nenhum lançamento por aqui');
+    fireEvent.press(screen.getByLabelText('Criar lançamento'));
+    preencherNovoLancamento();
+    fireEvent.press(screen.getByLabelText('Criar lançamento'));
+
+    await waitFor(() => expect(screen.getByLabelText('Descrição').props.editable).toBe(false));
+    expect(screen.getByLabelText('Observação (opcional)').props.editable).toBe(false);
+    expect(screen.getByLabelText('Valor do lançamento').props.accessibilityState)
+      .toMatchObject({ disabled: true });
+    expect(screen.getByLabelText('Data do lançamento').props.accessibilityState)
+      .toMatchObject({ disabled: true });
+    for (const label of ['Tipo Despesa', 'Tipo Receita', 'Conta Conta corrente',
+      'Categoria Alimentação › Restaurante']) {
+      expect(screen.getByLabelText(label).props.accessibilityState).toMatchObject({ disabled: true });
+    }
+    expect(screen.getByLabelText('Já foi pago').props.accessibilityState)
+      .toMatchObject({ disabled: true });
+
+    await act(async () => { liberarPost(resposta(lancamento(), 201)); });
+    await screen.findByText('Lançamento criado.');
   });
 
   it('cria pago com pagoEm de hoje e mostra a data do pagamento', async () => {
@@ -664,6 +758,42 @@ describe('LancamentosScreen — criação', () => {
     expect(chaves[2]).not.toBe(chaves[1]);
   });
 
+  it('fecha e reabre o formulário com nova chave, mas reusa na retentativa sem fechar', async () => {
+    const chaves: string[] = [];
+    comEscrita(async (_url, options) => {
+      if (options.method === 'POST') {
+        chaves.push((options.headers as Record<string, string>)['Idempotency-Key']);
+        return resposta({ message: 'Falha temporária.' }, 500);
+      }
+      return resposta([]);
+    }, { lancamentos: [] });
+    renderLancamentos();
+
+    await screen.findByText('Nenhum lançamento por aqui');
+    fireEvent.press(screen.getByLabelText('Criar lançamento'));
+    preencherNovoLancamento();
+    fireEvent.press(screen.getByLabelText('Criar lançamento'));
+    await waitFor(() => expect(chaves).toHaveLength(1));
+    await screen.findByText(
+      'Não foi possível concluir a ação agora. Tente novamente em alguns instantes.');
+
+    // Retentativa sem fechar: mesma chave (mesmo payload).
+    fireEvent.press(screen.getByLabelText('Criar lançamento'));
+    await waitFor(() => expect(chaves).toHaveLength(2));
+    expect(chaves[1]).toBe(chaves[0]);
+    await waitFor(() => expect(screen.getByLabelText('Cancelar').props.accessibilityState)
+      .toMatchObject({ disabled: false }));
+
+    // Fechar e reabrir é uma nova sessão de formulário: mesma payload, chave nova (D42).
+    fireEvent.press(screen.getByLabelText('Cancelar'));
+    await waitFor(() => expect(screen.queryByLabelText('Descrição')).toBeNull());
+    fireEvent.press(screen.getByLabelText('Novo'));
+    preencherNovoLancamento();
+    fireEvent.press(screen.getByLabelText('Criar lançamento'));
+    await waitFor(() => expect(chaves).toHaveLength(3));
+    expect(chaves[2]).not.toBe(chaves[0]);
+  });
+
   it('não dispara duas criações em dois toques no mesmo frame', async () => {
     let tentativas = 0;
     let liberarPost!: (valor: unknown) => void;
@@ -709,6 +839,61 @@ describe('LancamentosScreen — criação', () => {
 });
 
 describe('LancamentosScreen — edição concorrente', () => {
+  it('desmarca "Já foi pago" na edição e envia pagoEm nulo', async () => {
+    let corpoEnviado: Record<string, unknown> | null = null;
+    comModulos(async (url, options) => {
+      if (options.method === 'PUT') {
+        corpoEnviado = JSON.parse(String(options.body)) as Record<string, unknown>;
+        return resposta({ ...almoco, pagoEm: null, versao: 1 });
+      }
+      if (url.endsWith('/api/financas/lancamentos')) return resposta([almoco]);
+      if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
+      return resposta([alimentacao, restaurante]);
+    });
+    renderLancamentos();
+
+    await screen.findByText('Almoço');
+    fireEvent.press(screen.getByLabelText('Editar lançamento Almoço'));
+    await screen.findByText('Editar lançamento');
+    expect(screen.getByTestId('lancamento-pago-em')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Já foi pago'));
+    expect(screen.queryByTestId('lancamento-pago-em')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Salvar alterações'));
+
+    await waitFor(() => expect(corpoEnviado).toBeTruthy());
+    expect(corpoEnviado).toMatchObject({ pagoEm: null, versao: 0 });
+    await screen.findByText('Lançamento atualizado.');
+  });
+
+  it('marca pago na edição e envia pagoEm de hoje', async () => {
+    let corpoEnviado: Record<string, unknown> | null = null;
+    comModulos(async (url, options) => {
+      if (options.method === 'PUT') {
+        corpoEnviado = JSON.parse(String(options.body)) as Record<string, unknown>;
+        return resposta({ ...salarioNovembro, pagoEm: dataHojeApi(), versao: 1 });
+      }
+      if (url.endsWith('/api/financas/lancamentos')) return resposta([salarioNovembro]);
+      if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
+      return resposta([alimentacao, restaurante, salario]);
+    });
+    renderLancamentos();
+
+    await screen.findByText('Salário de novembro');
+    fireEvent.press(screen.getByLabelText('Editar lançamento Salário de novembro'));
+    await screen.findByText('Editar lançamento');
+    expect(screen.queryByText(/^Pago em /)).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('Já foi pago'));
+    expect(screen.getByTestId('lancamento-pago-em')).toBeTruthy();
+    expect(screen.getByText(`Pago em ${formatarDataApi(dataHojeApi())}`)).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Salvar alterações'));
+
+    await waitFor(() => expect(corpoEnviado).toBeTruthy());
+    expect(corpoEnviado).toMatchObject({ pagoEm: dataHojeApi(), versao: 0 });
+    await screen.findByText('Lançamento atualizado.');
+  });
+
   it('envia a versao lida e mostra conta/categoria arquivadas somente na edição da que já usa', async () => {
     const envio: { corpo?: Record<string, unknown>; cabecalhos?: Record<string, string> } = {};
     let listas = 0;

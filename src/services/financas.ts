@@ -344,12 +344,37 @@ function lancamentoValido(item: unknown): item is LancamentoFinanceiro {
 }
 
 /**
+ * Lançamento de um tipo que esta versão do app ainda não renderiza (D35).
+ *
+ * A API pode devolver `TRANSFERENCIA`/`AJUSTE` criados no web com `categoriaId` nulo; a tela falha
+ * fechada com uma mensagem explícita (sem dado) e oferece "Tentar novamente" até a F1-T04/T07-mobile
+ * exibir esses tipos. Não é um item "inválido" genérico — o dado é válido, só não é suportado aqui.
+ */
+export class LancamentoNaoSuportadoError extends Error {
+  constructor() {
+    super('Tipo de lançamento ainda não exibido por esta versão do app.');
+    this.name = 'LancamentoNaoSuportadoError';
+  }
+}
+
+/** Tipos de lançamento de tarefas posteriores (F1-T04/F1-T07), fora do contrato desta tela. */
+const TIPOS_NAO_SUPORTADOS: readonly string[] = ['TRANSFERENCIA', 'AJUSTE'];
+
+function tipoNaoSuportado(item: unknown): boolean {
+  if (typeof item !== 'object' || item === null) return false;
+  const tipo = (item as { tipo?: unknown }).tipo;
+  return typeof tipo === 'string' && TIPOS_NAO_SUPORTADOS.includes(tipo);
+}
+
+/**
  * Lê o corpo de `GET /api/financas/lancamentos` e recusa a lista inteira se algum item estiver fora
  * do contrato (mensagem genérica + "Tentar novamente" na tela, em vez de esconder o lançamento ou
- * quebrar a renderização).
+ * quebrar a renderização). Um tipo posterior (transferência/ajuste) tem erro próprio para a tela
+ * explicar a condição (D35).
  */
 export function lerLancamentos(body: unknown): LancamentoFinanceiro[] {
   if (!Array.isArray(body)) throw new Error('Resposta inesperada do servidor.');
+  if (body.some(tipoNaoSuportado)) throw new LancamentoNaoSuportadoError();
   const lancamentos = body.filter(lancamentoValido);
   if (lancamentos.length !== body.length) throw new Error('Resposta inesperada do servidor.');
   return lancamentos;

@@ -37,17 +37,19 @@ interface LancamentoFormularioProps {
 }
 
 /** Botão de opção (tipo/conta/categoria) com alvo de toque de 44 px e estado de seleção acessível. */
-function Opcao({ rotulo, acessibilidade, selecionado, onPress }: {
-  rotulo: string; acessibilidade: string; selecionado: boolean; onPress: () => void;
+function Opcao({ rotulo, acessibilidade, selecionado, desabilitado = false, onPress }: {
+  rotulo: string; acessibilidade: string; selecionado: boolean; desabilitado?: boolean;
+  onPress: () => void;
 }) {
   const { colors } = useTheme();
   return <Pressable accessibilityRole="radio" accessibilityLabel={acessibilidade}
-    accessibilityState={{ selected: selecionado }} onPress={onPress}
+    accessibilityState={{ selected: selecionado, disabled: desabilitado }} disabled={desabilitado}
+    onPress={onPress}
     style={({ pressed }) => [{ minHeight: 44, paddingHorizontal: 14, paddingVertical: 8,
       borderRadius: tokens.radius.sm, borderWidth: 1, alignItems: 'center', justifyContent: 'center',
       borderColor: selecionado ? colors.primary : colors.border,
       backgroundColor: selecionado ? colors.primarySoft : colors.surface,
-      opacity: pressed ? 0.8 : 1 }]}>
+      opacity: desabilitado ? 0.5 : pressed ? 0.8 : 1 }]}>
     <Text style={{ color: selecionado ? colors.primary : colors.text, fontSize: tokens.font.caption,
       fontWeight: selecionado ? tokens.weight.bold : tokens.weight.medium }}>{rotulo}</Text>
   </Pressable>;
@@ -97,6 +99,8 @@ export function LancamentoFormulario({
   const contaSelecionada = contas.find(conta => conta.id === contaId) ?? null;
   const moedaEfetiva = normalizarMoeda(contaSelecionada?.moeda ?? contas[0]?.moeda ?? 'BRL');
   const pago = pagoEm !== null;
+  /** Envio em voo, bloqueio da tela ou espera do 429: nenhum campo aceita edição (D41). */
+  const camposBloqueados = bloqueado || salvando || esperaSegundos !== null;
   const aviso = contaSelecionada
     ? avisoSaldoInicial(contaSelecionada.dataSaldoInicial, data) : null;
   const rotuloNatureza = tipo === 'DESPESA' ? 'despesa' : 'receita';
@@ -216,7 +220,7 @@ export function LancamentoFormulario({
         {TIPOS_LANCAMENTO.map(valorTipo => <Opcao key={valorTipo}
           rotulo={ROTULOS_TIPO_LANCAMENTO[valorTipo]}
           acessibilidade={`Tipo ${ROTULOS_TIPO_LANCAMENTO[valorTipo]}`} selecionado={tipo === valorTipo}
-          onPress={() => escolherTipo(valorTipo)} />)}
+          desabilitado={camposBloqueados} onPress={() => escolherTipo(valorTipo)} />)}
       </Row>
       <ErroDoCampo texto={erroDoCampo('tipo')} />
     </View>
@@ -225,6 +229,7 @@ export function LancamentoFormulario({
       <Input label="Descrição" value={descricao}
         onChangeText={texto => { setDescricao(texto); limparErrosDoServidor(); }}
         onBlur={() => tocar('descricao')} maxLength={DESCRICAO_MAXIMA} autoCapitalize="sentences"
+        editable={!camposBloqueados}
         invalid={!!erroDoCampo('descricao')} placeholder="Almoço, salário…" />
       <ErroDoCampo texto={erroDoCampo('descricao')} />
     </View>
@@ -235,6 +240,7 @@ export function LancamentoFormulario({
         onChange={novo => { setValor(novo); limparErrosDoServidor(); }}
         label="Valor do lançamento" moeda={moedaEfetiva}
         erro={erroDoCampo('valorCentavos')} invalido={!!erroDoCampo('valorCentavos')}
+        desabilitado={camposBloqueados}
         onBlur={() => tocar('valorCentavos')}
         accessibilityHint="Digite o valor em reais; o sinal vem do tipo escolhido." />
     </View>
@@ -245,6 +251,7 @@ export function LancamentoFormulario({
         onChange={novo => { setData(novo); limparErrosDoServidor(); }}
         label="Data do lançamento"
         erro={erroDoCampo('data')} invalido={!!erroDoCampo('data')}
+        desabilitado={camposBloqueados}
         onBlur={() => tocar('data')} />
       {aviso ? <Text accessibilityLiveRegion="polite"
         style={{ color: colors.warning, fontSize: tokens.font.caption }}>{aviso}</Text> : null}
@@ -256,7 +263,7 @@ export function LancamentoFormulario({
         {contasDisponiveis.map(conta => <Opcao key={conta.id}
           rotulo={`${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
           acessibilidade={`Conta ${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
-          selecionado={contaId === conta.id}
+          selecionado={contaId === conta.id} desabilitado={camposBloqueados}
           onPress={() => { setContaId(conta.id); limparErrosDoServidor(); }} />)}
       </Row>
       {contasDisponiveis.length === 0 ? <Label muted size="micro">
@@ -273,7 +280,7 @@ export function LancamentoFormulario({
           return <Opcao key={categoria.id}
             rotulo={`${caminho}${categoria.arquivada ? ' (arquivada)' : ''}`}
             acessibilidade={`Categoria ${caminho}${categoria.arquivada ? ' (arquivada)' : ''}`}
-            selecionado={categoriaId === categoria.id}
+            selecionado={categoriaId === categoria.id} desabilitado={camposBloqueados}
             onPress={() => { setCategoriaId(categoria.id); limparErrosDoServidor(); }} />;
         })}
       </Row>
@@ -287,6 +294,7 @@ export function LancamentoFormulario({
       <Input label="Observação (opcional)" value={observacao}
         onChangeText={texto => { setObservacao(texto); limparErrosDoServidor(); }}
         onBlur={() => tocar('observacao')} maxLength={OBSERVACAO_MAXIMA} multiline
+        editable={!camposBloqueados}
         invalid={!!erroDoCampo('observacao')} placeholder="Um detalhe para lembrar depois" />
       <ErroDoCampo texto={erroDoCampo('observacao')} />
     </View>
@@ -295,8 +303,10 @@ export function LancamentoFormulario({
       description={pago
         ? 'O lançamento fica pago na data de pagamento abaixo.'
         : 'Sem data de pagamento, o lançamento fica pendente.'}
-      value={pago} onChange={alternarPago} />
-    {pagoEm ? <Label muted size="caption">Pago em {formatarDataApi(pagoEm) ?? pagoEm}</Label> : null}
+      value={pago} onChange={alternarPago} disabled={camposBloqueados} />
+    {pagoEm ? <View testID="lancamento-pago-em">
+      <Label muted size="caption">Pago em {formatarDataApi(pagoEm) ?? pagoEm}</Label>
+    </View> : null}
     <ErroDoCampo texto={erroDoCampo('pagoEm')} />
 
     {mensagem ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite"

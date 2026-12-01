@@ -180,6 +180,7 @@ export default function ContasScreen() {
 
   function abrirNova() {
     if (acoesBloqueadas) return;
+    chavePendente.current = null;
     limparMensagens();
     setEditando(null);
     setFormAberto(true);
@@ -188,6 +189,7 @@ export default function ContasScreen() {
 
   function abrirEdicao(conta: ContaFinanceira) {
     if (acoesBloqueadas || conta.arquivada) return;
+    chavePendente.current = null;
     limparMensagens();
     setEditando(conta);
     setFormAberto(true);
@@ -195,6 +197,9 @@ export default function ContasScreen() {
   }
 
   function fecharFormulario() {
+    // A chave vale só para a sessão do formulário aberta: fechar/abrir de novo renova o envio,
+    // mesmo com payload idêntico (D42). A retentativa sem fechar continua reusando a mesma chave.
+    chavePendente.current = null;
     setEditando(null);
     setFormAberto(false);
     setFormChave(chave => chave + 1);
@@ -221,6 +226,7 @@ export default function ContasScreen() {
 
   function removerEdicaoSeFor(contaId: number) {
     if (editando?.id !== contaId) return;
+    chavePendente.current = null;
     setEditando(null);
     setFormAberto(false);
     setFormChave(chave => chave + 1);

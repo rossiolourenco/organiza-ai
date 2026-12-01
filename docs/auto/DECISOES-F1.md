@@ -456,6 +456,9 @@
 - **Motivo:** "falhar fechado" e não inventar exibição para um contrato que a tarefa não cobre (a spec manda não
   criar regra além dela); descartar itens esconderia lançamentos do usuário. A extensão entra com a tarefa dona,
   que já tem os campos de transferência/ajuste no contrato.
+- **Continuação (D44, rodada 1 de revisão):** a falha fechada ganhou erro tipado e mensagem própria na tela; a
+  flag `app.modulos.financas.habilitado` permanece **`false`** até a **F1-T04-mobile/F1-T07-mobile** tratarem
+  `TRANSFERENCIA`/`AJUSTE`, e as duas tarefas são donas de remover a falha fechada (e o teste que a fixa).
 
 ### D36 — Pago/pendente por `pagoEm` (sem booleano `pago`)
 - **Contexto:** o contrato usa `pagoEm: DATE` nulo = pendente (D75/D109 do web) e o ajuste/transferência futuros
@@ -512,8 +515,8 @@
   observação, versão, timestamps) e **falha a lista inteira** com a mensagem genérica + "Tentar novamente";
   `pagoEm` não é comparado com `data` (o contrato não define ordem). A lista formata o valor no rigor de
   `formatarCentavos` e prefixa `+`/`-` pelo tipo (sinal de exibição, sem aritmética); moeda inválida vira `—`.
-  Gate da entrega: `npm run verify` full (typecheck, lint, Jest e export) — **30 suítes / 339 testes** (280
-  anteriores + 59 novos: 11 de domínio, 14 de serviço, 32 da tela e 2 de rota/flag). Nenhum teste existente foi
+  Gate da entrega: `npm run verify` full (typecheck, lint, Jest e export) — **30 suítes / 349 testes** (280
+  anteriores + 69 novos: 59 da entrega e 10 da rodada 1 de revisão). Nenhum teste existente foi
   alterado ou enfraquecido.
 - **Motivo:** repetir o rigor de D12/D23/D33; uma resposta truncada vira erro visível com retry em vez de um
   lançamento escondido ou de um valor monetário inventado.
@@ -528,10 +531,85 @@
 - **Validação em aparelho físico (dono):** conferir teclado sobre o formulário, leitor de tela nos grupos de
   tipo/conta/categoria e no switch "Já foi pago", o aviso de RN-014, a lista com nomes longos e a confirmação de
   exclusão. Os testes cobrem comportamento, não o visual.
-- **RA8 (screenshot/app switcher):** a tela passa a exibir **valor e descrição** de lançamentos na lista (e a
-  **observação** no formulário de edição), além dos nomes de conta/categoria, na captura; o risco segue **aceito**
-  (média severidade, sem dependência nova) — ver `THREAT-MODEL-MOBILE.md`.
+- **RA8 (screenshot/app switcher):** a tela exibe **valor e descrição** de lançamentos na lista e no formulário
+  (criação e edição, inclusive antes de salvar), além da **observação** e dos nomes de conta/categoria; o risco
+  segue **aceito** (média severidade, sem dependência nova) — ver `THREAT-MODEL-MOBILE.md`.
 - **429 por instância (DD-02), 401 dos providers, cache HTTP, backup do token e chaves sem Web Crypto:** seguem
   com **F1-T10-mobile/3.4/LGPD**, como nas telas anteriores.
 - **Mobile × web:** o web já exibe transferência/ajuste e saldos; o app só terá paridade nas tarefas donas
   (F1-T04/T05/T06/T07). Nada disso foi antecipado aqui.
+
+## Correções da revisão/auditoria da F1-T03-mobile (rodada 1, 2026-12-01)
+
+### D41 — Campos bloqueados durante o envio (achado médio)
+- **Contexto:** a tela passava `bloqueado={acoesBloqueadas && !salvando}`, então o formulário continuava
+  editável enquanto o `POST`/`PUT` estava em voo. O payload já foi capturado no `onSalvar`; alterar um campo
+  nesse intervalo não mudava o envio e podia deixar a impressão de que a edição valeu.
+- **Opções:** (a) permitir editar e avisar que a alteração não foi salva; (b) desabilitar todos os campos
+  enquanto `salvando`/`bloqueado`/`esperaSegundos`.
+- **Escolha:** (b). `LancamentosScreen` passa `bloqueado={acoesBloqueadas}` ao formulário (inclui `salvando`) e
+  o `LancamentoFormulario` calcula `camposBloqueados` e aplica `editable={false}` nos `Input` (descrição e
+  observação), `desabilitado` no `CampoDinheiro`/`CampoData` e no `Opcao` (novo prop, com
+  `accessibilityState.disabled` e opacidade) e `disabled` no `ToggleRow`. O botão de envio continua `loading` e o
+  "Cancelar" segue desabilitado enquanto salva. Não muda nenhum comportamento dos outros formulários.
+- **Motivo:** o que aparece na tela é exatamente o que está sendo enviado; a trava síncrona contra duplo toque
+  e o teste de duplo envio continuam valendo. Teste novo "bloqueia todos os campos enquanto o envio está em voo"
+  cobre cada campo (mutação: sem o bloqueio, `editable`/`disabled` deixam de ser `false`/`true`).
+
+### D42 — `Idempotency-Key` por sessão do formulário
+- **Contexto (baixo/segurança):** a chave pendente sobrevivia ao fechamento do formulário; fechar com
+  "Cancelar" e reabrir com o mesmo payload reusava a chave de uma intenção anterior. O reuso só faz sentido na
+  retentativa do **mesmo formulário aberto**.
+- **Escolha:** `chavePendente.current = null` em `fecharFormulario`, `abrirNova`, `abrirEdicao` (e
+  `abrirSubcategoria` nas Categorias) e `removerEdicaoSeFor` nas telas de **Lançamentos**, **Contas** e
+  **Categorias**. A retentativa sem fechar continua reusando a mesma chave (a impressão do payload segue
+  igual); sucesso/401/422 já a descartavam. Testes nas três telas: reuso sem fechar e chave nova depois de
+  fechar/reabrir com payload idêntico.
+- **Motivo:** escopo mínimo do reuso, sem mudar o contrato nem o servidor; uma chave antiga de outro formulário
+  não deve representar um novo envio.
+
+### D43 — Pull-to-refresh desabilitado com o formulário aberto
+- **Contexto (baixo):** o refresh recarregava a tela; uma falha de carga esvazia o branch `erroCarga` e
+  descartava o formulário/dados digitados.
+- **Escolha:** `onRefresh` só é passado ao `Screen` quando `!formAberto` (`refreshing` também só com o formulário
+  fechado). Teste: há `RefreshControl` com a lista e nenhum com o formulário aberto.
+- **Motivo:** o gesto de puxar não pode destruir o que o usuário está digitando; "Tentar novamente" continua
+  disponível para erros de carga, e a lista recarrega após escrita.
+
+### D44 — D35: falha fechada explícita e condição de liberação
+- **Contexto:** a falha fechada de D35 devolvia a mensagem genérica ("Não foi possível concluir a ação...") e o
+  usuário não sabia que o app estava desatualizado em relação ao web.
+- **Escolha:** `LancamentoNaoSuportadoError` (em `src/services/financas.ts`) é lançado quando a lista traz
+  `TRANSFERENCIA`/`AJUSTE` (antes da validação genérica); `LancamentosScreen.problemaDe` exibe, sem vazar dado,
+  "Esta versão do app ainda não exibe transferências ou ajustes. Atualize o app para ver todos os lançamentos."
+  com "Tentar novamente". Testes de serviço (erro tipado para os dois tipos, genérico para o resto) e de tela
+  (mensagem, lista escondida, retry volta a funcionar). **Condição:** a flag
+  `app.modulos.financas.habilitado` permanece **`false`** até a **F1-T04-mobile/F1-T07-mobile** tratarem os
+  tipos; as duas tarefas são donas de remover a falha fechada, o erro tipado e o teste correspondente. Não há
+  implementação de transferência/ajuste nesta rodada.
+- **Motivo:** a mensagem explica a condição sem esconder lançamentos em silêncio nem prometer suporte; a flag
+  desligada continua sendo o freio de segurança até a paridade.
+
+### D45 — RA8 na criação, `pagoEm` na edição e dívida da lista longa
+- **RA8 (baixo/segurança):** a descrição e a observação aparecem no formulário **também na criação**, antes de
+  salvar (não só na edição). A redação de M5/SM8/RA8 foi corrigida; a decisão (**aceito**, severidade média) e a
+  alternativa nativa seguem iguais.
+- **Testes pontuais:** desmarcar "Já foi pago" na edição envia `pagoEm: null`; marcar pago na edição envia
+  `pagoEm` = hoje; o 422 `CONSULTA_MUITO_AMPLA` da rota de compatibilidade aparece pela `message` com retry
+  (caminho permanente até a F1-T06).
+- **Lista longa:** a tela usa `ScrollView` sem virtualização e a rota de compatibilidade pode devolver até 1.000
+  itens. **Não** virtualizar agora: a **F1-T06-mobile** substitui a lista pela consulta paginada
+  (`/lancamentos/consulta`) e é dona do "carregar mais"/busca. Dívida de performance registrada no
+  `PROGRESS.md` e na seção 3.1 do threat model; sem impacto de segurança (dado só em memória).
+- **Motivo:** documentação sem promessa falsa; os testes fixam o contrato de `pagoEm` na edição e o caminho
+  permanente de lista acima do limite sem antecipar a F1-T06.
+
+### Pendências desta rodada
+
+- **Flag `app.modulos.financas.habilitado` (D44):** só ligar depois de F1-T04-mobile/F1-T07-mobile tratarem
+  transferência/ajuste; as duas removem a falha fechada e o teste.
+- **Lista longa (D45):** ScrollView sem virtualização até F1-T06-mobile; risco aceito de performance.
+- **RA8 (D45):** valor/descrição aparecem na lista e no formulário (criação e edição), inclusive antes de
+  salvar; a decisão de proteção nativa continua com o dono.
+- As pendências da entrega (aparelho físico, 429 por instância, 401 dos providers/cache/backup e chave sem Web
+  Crypto) permanecem válidas.

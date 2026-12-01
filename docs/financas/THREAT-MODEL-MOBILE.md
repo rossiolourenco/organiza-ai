@@ -42,14 +42,16 @@
   lançamentos (mesma chave por envio/reuso, `PUT` sem idempotência porque substitui um recurso existente e
   `DELETE` idempotente por contrato); M1/M2/M3 ganham a terceira tela na evidência (401 na carga/escrita/exclusão,
   storage zero, ids opacos e URL sem `usuarioId`). A tela exibe **valor, descrição e nomes de conta/categoria** de
-  lançamentos na lista (e a observação no formulário de edição): a exposição de screenshot/app switcher (RA8) é
-  ampliada, sem mudar a decisão ou a severidade. Evidência: `npm run verify` **full verde** em 2026-12-01 —
-  **30 suítes / 339 testes** (280 da F1-T02 + 59 novos: 11 de domínio, 14 de serviço, 32 da tela e 2 de
-  rota/flag), typecheck, lint e export Web/iOS/Android. Nenhuma dependência nova e nenhum arquivo do web editado.
+  lançamentos na lista e no formulário (criação e edição, inclusive antes de salvar), com a observação no
+  formulário: a exposição de screenshot/app switcher (RA8) é ampliada, sem mudar a decisão ou a severidade.
+  Evidência: `npm run verify` **full verde** em 2026-12-01 —
+  **30 suítes / 349 testes** (280 da F1-T02 + 69 novos: 11 de domínio, 15 de serviço, 39 da tela de
+  lançamentos, 2 de rota/flag e 1 em cada tela de contas/categorias), typecheck, lint e export
+  Web/iOS/Android. Nenhuma dependência nova e nenhum arquivo do web editado.
 - **Evidência do gate (F0):** `npm run verify` **full verde** em 2026-11-29 nesta sub-tarefa — **21 suítes / 172
   testes**, typecheck, lint e export Web/Android/iOS. A entrega da F0 é **somente documentação**. As revisões
   **F1-T01-mobile** (**24 suítes / 223 testes**), **F1-T02-mobile** (**27 suítes / 280 testes**) e
-  **F1-T03-mobile** (**30 suítes / 339 testes**) repetem o gate full em 2026-12-01 com as telas financeiras de
+  **F1-T03-mobile** (**30 suítes / 349 testes**) repetem o gate full em 2026-12-01 com as telas financeiras de
   Contas, Categorias e Lançamentos.
 - **Como ler o status (mesmo vocabulário do documento web):**
   - `Mitigado` = implementado e provado no gate local;
@@ -79,7 +81,7 @@ storage zero (M2), 401 na carga/escrita/exclusão (M1/SM10) e ids opacos (M3). *
 providers fora das telas ainda ignoram o 401. **M4** é o único item promovido a `Mitigado` — nas escritas
 financeiras de **Contas, Categorias e Lançamentos** (M3 fica `Parcial`: as telas não usam id de deep link, mas o
 404 de recurso alheio é prova do servidor). M5/SM8 continuam **Aceito (RA8)**: Lançamentos passa a exibir valor e
-descrição na lista (observação no formulário) na captura (ver RA8), sem mudar a decisão.
+descrição na lista e no formulário (inclusive antes de salvar) na captura (ver RA8), sem mudar a decisão.
 
 ## 2. Tabela M1–M10 — revisão e assinatura
 
@@ -89,7 +91,7 @@ descrição na lista (observação no formulário) na captura (ver RA8), sem mud
 | **M2** | Saldo/lançamento persistido no aparelho (perda/roubo, backup, aparelho compartilhado) | Dado financeiro só em memória/estado; nada em `AsyncStorage` sem ADR (SEGURANCA-LGPD §2) | `Parcial (F1-T10-mobile + LGPD)` | `AsyncStorage` só guarda `organiza.theme`, `organiza.settings.v1`, `organiza.plan.v1:*`, `organiza.focus.v2:*` e `organiza-modulo-ativo` (`src/theme/ThemeProvider.tsx:65`; `src/state/SettingsProvider.tsx:43-44`; `src/state/FocusProvider.tsx:17`; `src/state/ModuloProvider.tsx:8`); as telas de Contas, Categorias e **Lançamentos** mantêm dados/formulário/erros em `useState`/`useRef` e **não** usam storage (`src/features/financas/{ContasScreen,CategoriasScreen,LancamentosScreen,ContaFormulario,CategoriaFormulario,LancamentoFormulario}.tsx`); os testes negativos cobrem carga, criação, exclusão e 401 sem `AsyncStorage.setItem`/`SecureStore.setItemAsync` (`tests/contas.test.tsx`, `tests/categorias.test.tsx` e `tests/lancamentos.test.tsx` "não grava ... em AsyncStorage/SecureStore..."). **Rede:** o `AutorizacaoFilter` do web responde `Cache-Control: no-store` em toda a API, mas o app **não tem prova de cache HTTP nativo** (Android/iOS) | F1-T10-mobile (prova de cache HTTP em aparelho) + LGPD (caches locais do SM12) |
 | **M3** | Deep link (`expo-router`) abre tela/ID de outra pessoa ou injeta `espacoId`/token | Deep link só com ids opacos; nunca aceitar `espacoId`/token por parâmetro; toda leitura resolve o espaço no servidor; rota protegida por sessão e flag | `Parcial (F1-T10-mobile)` | `/financas/contas`, `/financas/categorias` e `/financas/lancamentos` não usam `useLocalSearchParams`; o `id` das ações (`PUT`/`DELETE`/`arquivar`/`desarquivar`) vem do item devolvido pela API, não da URL; não há `espacoId` no app (grep); as rotas são protegidas por `Stack.Protected`/sessão (`app/_layout.tsx:22-25`, `app/(main)/_layout.tsx:17`) e pelo guard da flag (`app/(main)/financas/_layout.tsx`; `tests/financas.test.tsx` "deep link /financas/contas|categorias|lancamentos com a flag desligada volta para o Início"); as chamadas financeiras usam `request` direto, sem `?usuarioId=` (`src/services/financas.ts`; `tests/financas-contas-servico.test.ts`, `tests/financas-categorias-servico.test.ts` e `tests/financas-lancamentos-servico.test.ts` "usa GET ... sem usuarioId"). O 404 de recurso alheio é do servidor (spec §8; CA6/CA8 do web) | F1-T04+ e F2 (telas financeiras novas com id) repetem a regra e provam o 404 alheio; revisar no checklist F1-T10-mobile |
 | **M4** | Offline/retry cria lançamento duplicado ou "finge" sucesso | Escrita financeira só online; uma `Idempotency-Key` por envio, reutilizada no retry; sem fila offline de escrita; erro visível quando não há rede | `Mitigado (F1-T01/T02/T03-mobile — Contas, Categorias e Lançamentos)` | `src/services/financas.ts` envia `Idempotency-Key` **só** nos `POST` de criação (`/financas/contas`, `/financas/categorias` e `/financas/lancamentos`); `ContasScreen`/`CategoriasScreen`/`LancamentosScreen` geram a chave por envio e a reusam enquanto o payload não muda, renovando após sucesso, alteração dos dados ou 422 `CHAVE_IDEMPOTENCIA_REUTILIZADA` (`chaveDoEnvio`); um 5xx/rede/429 preserva a chave para a retentativa e um segundo toque no mesmo frame é bloqueado pela trava síncrona (`enviando`); não há fila/offline: dado só em memória e erro exibido (`ErrorState`/`erroCarga`/`erro`). Testes: `tests/financas-contas-servico.test.ts`, `tests/financas-categorias-servico.test.ts` e `tests/financas-lancamentos-servico.test.ts` "envia POST com Idempotency-Key..."; `tests/contas.test.tsx`, `tests/categorias.test.tsx` e `tests/lancamentos.test.tsx` "reusa a chave...", "renova a chave/Idempotency-Key...", "não dispara duas criações...", "401 encerra o formulário..." | Vale para as escritas financeiras seguintes: cada nova tela repete o padrão e o teste de reuso; revisar em F1-T10-mobile |
-| **M5** | Screenshot/app switcher expõe valores | Proteção de tela sensível é decisão de UX/plataforma; por padrão, não persistir e não colocar valor em notificação | `Aceito (RA8)` | A tela de Contas mostra o saldo inicial e a de **Lançamentos** mostra **valor, descrição e nomes de conta/categoria** de cada lançamento na lista (a observação aparece no formulário de edição) (`src/features/financas/ContasScreen.tsx`, `LancamentosScreen.tsx`); Categorias exibe **nomes livres digitados pelo usuário** (`src/features/financas/CategoriasScreen.tsx`); todas entram na exposição de RA8; não há `expo-screen-capture`/`FLAG_SECURE`; plugins em `app.json:32-38` não incluem proteção de captura; os dados ficam só em memória e não há valor em notificação. A decisão de **aceitar** o risco está em RA8 (severidade média; revisar em F2/F1-T10) | F1-T10-mobile (checklist de release) e F2 (módulo habilitado); alternativa `expo-screen-capture`/blur fica como decisão do dono |
+| **M5** | Screenshot/app switcher expõe valores | Proteção de tela sensível é decisão de UX/plataforma; por padrão, não persistir e não colocar valor em notificação | `Aceito (RA8)` | A tela de Contas mostra o saldo inicial e a de **Lançamentos** mostra **valor, descrição e nomes de conta/categoria** de cada lançamento na lista e no formulário (criação e edição, inclusive antes de salvar), com a observação no formulário (`src/features/financas/ContasScreen.tsx`, `LancamentosScreen.tsx`); Categorias exibe **nomes livres digitados pelo usuário** (`src/features/financas/CategoriasScreen.tsx`); todas entram na exposição de RA8; não há `expo-screen-capture`/`FLAG_SECURE`; plugins em `app.json:32-38` não incluem proteção de captura; os dados ficam só em memória e não há valor em notificação. A decisão de **aceitar** o risco está em RA8 (severidade média; revisar em F2/F1-T10) | F1-T10-mobile (checklist de release) e F2 (módulo habilitado); alternativa `expo-screen-capture`/blur fica como decisão do dono |
 | **M6** | Câmera/anexos (F2-T11) com URL pública, tipo falso ou EXIF | Armazenamento privado autenticado, validação de tipo real/tamanho, remoção de EXIF/GPS | `Futuro (F2-T11)` | Não há câmera, `expo-image-picker`, upload ou anexo no app; `app.json:32-38` não declara permissão de câmera/galeria e `src/features/financas/` não tem fluxo de anexo | F2-T11 |
 | **M7** | Notificação/lembrete (F2-T09) mostra valor/descrição na lock screen | Notificação sem valor/descrição; abrir o app para ver o detalhe | `Futuro (F2-T09)` | Hoje o app só agenda lembrete de **tarefa** (`content: { title: 'Tarefa se aproximando', body: task.titulo }`) e foco (`src/services/reminders.native.ts:54-90`; `src/features/notifications/ReminderSync.tsx:12-25`); não há push externo nem notificação financeira. A regra vale para a F2: nada de valor/descrição de lançamento | F2-T09 (com teste de conteúdo da notificação) |
 | **M8** | MITM no app (Wi-Fi hostil, proxy) | HTTPS obrigatório em produção; sem pinning | `Aceito (R14)` | `src/services/config.ts:8,10-26` usa `https://organizaai.evox.net.br` e recusa HTTP remoto (`tests/config.test.ts` "mantém desenvolvimento local, mas não permite downgrade HTTP remoto"); o `app.json` **não declara** exceção ATS customizada, mas o **ATS efetivo do prebuild não foi verificado neste repositório** — confirmar no checklist do build assinado 3.4 e, se necessário, fixar `NSAllowsArbitraryLoads=false` via `ios.infoPlist`; **não há pinning**. O risco R14 foi assumido no documento web e revisado aqui | Revisar em F1-T10-mobile (decidir pinning ou manter aceito com revisão anual), checklist do build 3.4 e release 4.0 |
@@ -104,8 +106,8 @@ descrição na lista (observação no formulário) na captura (ver RA8), sem mud
 > **F1-T02-mobile (2026-12-01):** Categorias repete o 401 na tela (SM10), o storage zero (M2) e a idempotência
 > no POST (M4); nada foi reatribuído de novo — os gaps restantes continuam com F1-T10-mobile/3.4/LGPD.
 > **F1-T03-mobile (2026-12-01):** Lançamentos repete o 401 na carga/escrita/exclusão (SM10), o storage zero (M2)
-> e a idempotência no POST (M4); **amplia o RA8** a valor/descrição de lançamento na lista (e à observação no
-> formulário). Nada reatribuído.
+> e a idempotência no POST (M4); **amplia o RA8** a valor/descrição de lançamento na lista e no formulário
+> (criação e edição, inclusive antes de salvar). Nada reatribuído.
 
 | ID | Risco/ameaça descoberta | Estado | Evidência | Mitigação/ação | Dona |
 |---|---|---|---|---|---|
@@ -116,7 +118,7 @@ descrição na lista (observação no formulário) na captura (ver RA8), sem mud
 | **SM5** | Flag de Finanças fica cacheada até novo cold start; o servidor é a autoridade | `Parcial (F1-T10-mobile)` | `src/state/ModuloProvider.tsx:36-53` lê `GET /api/modulos` uma vez por sessão/montagem, falha fechado e não revalida ao voltar do background; `src/state/RevalidateOnActive.tsx:11-25` revalida só `DataProvider` (Tarefas), não módulos; `app/(main)/financas/_layout.tsx` redireciona com a flag desligada; a tela de Contas trata 404/401 como erro visível com retry, mas **não** interpreta 404 como módulo desligado | Mitigação atual: default `false`, leitura única por sessão e guard. Ação (F1-T10-mobile): toda chamada financeira tratar 404 como módulo desligado (redirecionar/limpar estado) e teste de flag desligada em sessão já aberta | F1-T10-mobile |
 | **SM6** | `normalizeServer` morto aceita HTTP e IP/host arbitrário | `Aceito (RA3)` | `src/services/api.ts:12-21` aceita `http://` e adiciona porta 8080; **nenhuma chamada de produção** usa a função (`grep` só encontra a definição e `tests/api.test.ts:1-10`); a sessão usa `config.ts`/`API_ORIGIN` | Código inalcançável hoje; risco de uso futuro. Ação: remover na 3.4 (junto da limpeza do núcleo) e apagar o teste correspondente | 3.4 (limpeza do núcleo) |
 | **SM7** | Token em memória na prévia Web | `Aceito (RA4)` | `src/services/sessionStorage.ts:5,10,17`: `Platform.OS === 'web'` mantém a sessão só em `webSession` (memória do processo); o **token** não vai para `localStorage`/`sessionStorage` | Fora do build de loja (a prévia Web é desenvolvimento). **As preferências** usam `AsyncStorage`, que na prévia Web é `localStorage` (SM12/RA4); o token não. Ação: se a prévia Web virar produto, exige decisão de autenticação (R1 do web) e teste de storage | 3.4 (se a prévia for publicada) |
-| **SM8** | Screenshot/app switcher expõe valores financeiros | `Aceito (RA8)` | A tela de Contas mostra o saldo inicial e a de **Lançamentos** mostra valor, descrição e nomes de conta/categoria na lista (observação no formulário) (`src/features/financas/ContasScreen.tsx`, `LancamentosScreen.tsx`); `app.json:32-38` não inclui `expo-screen-capture`; nenhum `FLAG_SECURE`/blur no app; nenhum valor em notificação | Decisão F1-T01-mobile: **aceitar** o risco (RA8) por não adicionar dependência nativa nesta tarefa; a F1-T03 amplia a exposição aos lançamentos sem mudar a decisão. A alternativa (blur no app switcher, `expo-screen-capture` ou flag Android) fica como decisão do dono e exige teste em aparelho; nunca colocar valor em notificação | Revisar em F1-T10-mobile (checklist de release) e F2 (módulo habilitado) |
+| **SM8** | Screenshot/app switcher expõe valores financeiros | `Aceito (RA8)` | A tela de Contas mostra o saldo inicial e a de **Lançamentos** mostra valor, descrição e nomes de conta/categoria na lista e no formulário (criação e edição, inclusive antes de salvar), com a observação no formulário (`src/features/financas/ContasScreen.tsx`, `LancamentosScreen.tsx`); `app.json:32-38` não inclui `expo-screen-capture`; nenhum `FLAG_SECURE`/blur no app; nenhum valor em notificação | Decisão F1-T01-mobile: **aceitar** o risco (RA8) por não adicionar dependência nativa nesta tarefa; a F1-T03 amplia a exposição aos lançamentos sem mudar a decisão. A alternativa (blur no app switcher, `expo-screen-capture` ou flag Android) fica como decisão do dono e exige teste em aparelho; nunca colocar valor em notificação | Revisar em F1-T10-mobile (checklist de release) e F2 (módulo habilitado) |
 | **SM9** | Notificações/anexos de Finanças (F2) podem vazar valor/descrição ou expor arquivo | `Futuro (F2-T09/F2-T11)` | Hoje só há lembrete de tarefa/foco (`src/services/reminders.native.ts:54-90`; `src/features/notifications/ReminderSync.tsx:12-25`) e nenhum anexo/câmera (`app.json:32-38`) | Ação F2: notificação sem valor/descrição; anexo em armazenamento privado autenticado, validação de tipo/tamanho e remoção de EXIF (M6/M7 do web) | F2-T09 e F2-T11 |
 | **SM10** | 401 em chamadas diretas não encerra a sessão: token revogado continua na casca até logout manual | `Parcial (F1-T10-mobile)` | As telas de Contas, Categorias e **Lançamentos** **cobrem o próprio 401**: a carga (`carregar`) chama `expire` e não renderiza a lista (`tests/contas.test.tsx`, `tests/categorias.test.tsx` e `tests/lancamentos.test.tsx` "401 na carga encerra a sessão e não renderiza a lista"); escrita/ação/exclusão fecham o formulário, descartam a chave e chamam `expire` (`tests/contas.test.tsx`/`tests/categorias.test.tsx` "401 encerra o formulário e delega ao fluxo de sessão existente"; `tests/lancamentos.test.tsx` "401 na escrita encerra o formulário e delega ao fluxo de sessão existente"). Continuam sem tratamento `src/state/AuthProvider.tsx:68-89` (`changePassword`/`deleteAccount`/`updateProfile`), `src/state/SettingsProvider.tsx:86-107` e `src/state/FocusProvider.tsx:26-57`, que usam `request()` direto; `Api.call` (`src/services/api.ts`) e `ModuloProvider` já chamam `expire` | Ação F1-T10-mobile: wrapper/callback `onUnauthorized` no transporte/providers (ou tratamento explícito em cada chamada) que limpe a sessão; testes em Settings/Focus/Auth provando que 401 chama `expire` e falha fechado. Contas/Categorias/Lançamentos servem de referência | F1-T10-mobile (providers restantes) |
 | **SM11** | Backup/restauração do iOS pode migrar o token do Keychain para outro aparelho; no Android o plugin do SecureStore exclui do Auto Backup | `Aceito (RA5)` | `src/services/sessionStorage.ts:18` chama `setItemAsync` sem `keychainAccessible`; o padrão do `expo-secure-store` é `WHEN_UNLOCKED`, que migra na restauração; o plugin aplica regras de Auto Backup | Ação F1-T10-mobile: decidir `WHEN_UNLOCKED_THIS_DEVICE_ONLY` e/ou `requireAuthentication`, testar restauração/backup e documentar; o token expira em até 7 dias | F1-T10-mobile (decisão de plataforma) |
@@ -159,6 +161,9 @@ descrição na lista (observação no formulário) na captura (ver RA8), sem mud
   `organiza.focus.v2:*` no logout/exclusão, com teste (SM12/RA6).
 - [ ] **F1-T10-mobile:** falha de `sessionStorage.write(null)` no 401 e logout offline não deixam sessão reutilizável
   (SM14/RA7).
+- [ ] **F1-T06-mobile (dívida de performance, sem segurança):** a lista de Lançamentos usa `ScrollView` sem
+  virtualização e a rota de compatibilidade pode devolver até 1.000 itens; a F1-T06 substitui pela consulta
+  paginada (`/lancamentos/consulta`) com busca/"carregar mais". Não virtualizar antes (decisão D45).
 
 ## 4. Riscos aceitos do app
 
@@ -176,7 +181,7 @@ descrição na lista (observação no formulário) na captura (ver RA8), sem mud
 | **RA5** | Token no Keychain pode migrar em backup/restauração do iOS (SM11) | Médio | Sim (aceito) — decisão na F1-T10-mobile | `setItemAsync` sem `keychainAccessible` usa `WHEN_UNLOCKED` por padrão; o token expira em até 7 dias. O Android exclui o SecureStore do Auto Backup pelo plugin | F1-T10-mobile (decidir `WHEN_UNLOCKED_THIS_DEVICE_ONLY`/`requireAuthentication` e testar) |
 | **RA6** | Caches locais de LGPD (`settings`, `plan`, `focus`) sobrevivem a logout/exclusão e, no iOS, entram no backup iCloud (SM12) | Médio | Sim (aceito) — decisão LGPD/F1-T10-mobile | São dados de tarefas/planejamento/foco, não financeiros, mas continuam no aparelho após a exclusão de conta. **iOS:** `AsyncStorage` em `Application Support` entra no backup iCloud por padrão (vetor real; `NSURLIsExcludedFromBackupKey`/plugin se for excluir). **Android:** as regras do plugin incluem só `sharedpref` e excluem o SecureStore; o SQLite do AsyncStorage não entra nesse backup (confirmar no manifest) | LGPD (com F1-T10-mobile): limpar no logout/exclusão ou definir base legal/retenção, com teste |
 | **RA7** | Falha ao apagar o token no 401 ou logout offline mantém a sessão reutilizável (SM14) | Baixo | Sim (aceito) — F1-T10-mobile | `expire` não repete a escrita; o logout offline deixa o token remoto válido por até 7 dias. A sessão é local e o token é opaco/expira | F1-T10-mobile (repetir/verificar a limpeza e testar; decidir UX do logout offline) |
-| **RA8** | Captura de tela/app switcher mostra o saldo inicial da conta, nomes livres de categoria e **valor/descrição de lançamentos** (observação no formulário) (M5/SM8) | Médio | Sim (aceito) — F1-T01-mobile (ampliado na F1-T02 e na F1-T03) | Primeira tela com saldo em produção. A F1-T02 acrescentou **nomes de categoria digitados pelo usuário** e a **F1-T03** acrescenta o **valor e a descrição de cada lançamento na lista** (e a observação no formulário de edição), com os nomes de conta/categoria — dados financeiros e pessoais sensíveis. Não há `expo-screen-capture`/`FLAG_SECURE`; adicionar proteção nativa exigiria **dependência nova** (critério de escalonamento) e teste em aparelho. Mitigações existentes: dado só em memória/estado (nenhum storage financeiro, M2), sessão autenticada, sem valor em notificação, captura exige aparelho desbloqueado e app em primeiro plano. A decisão de **aceitar** o risco não muda com a ampliação; a alternativa (blur no app switcher, `expo-screen-capture` iOS/Android ou `FLAG_SECURE`) fica explicitamente como **decisão do dono** | Revisar em **F2** (quando o módulo for habilitado) e no checklist F1-T10-mobile |
+| **RA8** | Captura de tela/app switcher mostra o saldo inicial da conta, nomes livres de categoria e **valor/descrição de lançamentos** na lista e no formulário (criação e edição, inclusive antes de salvar), com a observação no formulário (M5/SM8) | Médio | Sim (aceito) — F1-T01-mobile (ampliado na F1-T02 e na F1-T03) | Primeira tela com saldo em produção. A F1-T02 acrescentou **nomes de categoria digitados pelo usuário** e a **F1-T03** acrescenta o **valor e a descrição de cada lançamento na lista e no formulário** (inclusive na criação, antes de salvar), com a observação e os nomes de conta/categoria — dados financeiros e pessoais sensíveis. Não há `expo-screen-capture`/`FLAG_SECURE`; adicionar proteção nativa exigiria **dependência nova** (critério de escalonamento) e teste em aparelho. Mitigações existentes: dado só em memória/estado (nenhum storage financeiro, M2), sessão autenticada, sem valor em notificação, captura exige aparelho desbloqueado e app em primeiro plano. A decisão de **aceitar** o risco não muda com a ampliação; a alternativa (blur no app switcher, `expo-screen-capture` iOS/Android ou `FLAG_SECURE`) fica explicitamente como **decisão do dono** | Revisar em **F2** (quando o módulo for habilitado) e no checklist F1-T10-mobile |
 
 ## 5. Itens que dependem do dono
 
@@ -188,8 +193,8 @@ descrição na lista (observação no formulário) na captura (ver RA8), sem mud
    `npx expo install`/upgrade e novo gate. Não foi feito nesta tarefa (critério de escalonamento).
 3. **Proteção de screenshot/app switcher (M5/SM8):** **decidida na F1-T01-mobile**: risco **aceito (RA8)** por
    não adicionar dependência nativa nesta tarefa. A F1-T02 acrescentou **nomes livres de categoria** e a F1-T03
-   acrescenta **valor/descrição de lançamentos na lista** (observação no formulário) à exposição, sem mudar a
-   decisão/severidade. A
+   acrescenta **valor/descrição de lançamentos na lista e no formulário (inclusive antes de salvar)** à exposição,
+   sem mudar a decisão/severidade. A
    alternativa (`expo-screen-capture`, blur no app switcher ou `FLAG_SECURE`) fica explicitamente como **decisão
    do dono** e exige dependência/teste em aparelho; revisar em F2 (módulo habilitado) e no checklist
    F1-T10-mobile.
@@ -224,10 +229,12 @@ descrição na lista (observação no formulário) na captura (ver RA8), sem mud
 15. **Lançamentos (F1-T03-mobile):** entregue em 2026-12-01 — primeira tela com **valor de lançamento** (lista,
     criação, edição e exclusão), `Idempotency-Key` no POST, `versao` no PUT, aviso de RN-014, conta/categoria
     arquivada só no histórico já usado, 409/404/401/413/422/429 e storage zero. Evidência nas linhas de
-    M1/M2/M3/M4/M5/SM8/SM10 e em `docs/auto/DECISOES-F1.md` (D34–D40). **Limitações registradas:** tipos
-    `TRANSFERENCIA`/`AJUSTE` criados no web fazem a lista falhar fechada até F1-T04/T07-mobile (D35), o limite de
-    1.000 da rota de compatibilidade (acima → 422 `CONSULTA_MUITO_AMPLA`) fica com F1-T06, e não há saldo/totais
-    (F1-T05). Validação visual/leitor de tela em aparelho físico continua com o dono.
+    M1/M2/M3/M4/M5/SM8/SM10 e em `docs/auto/DECISOES-F1.md` (D34–D45). **Limitações registradas:** tipos
+    `TRANSFERENCIA`/`AJUSTE` criados no web fazem a lista falhar fechada com mensagem própria até
+    F1-T04/T07-mobile (D35/D44) — a flag `app.modulos.financas.habilitado` permanece `false` até lá e as duas
+    tarefas removem a falha fechada; o limite de 1.000 da rota de compatibilidade (acima → 422
+    `CONSULTA_MUITO_AMPLA`) fica com F1-T06, que também substitui a lista sem virtualização (D45); não há
+    saldo/totais (F1-T05). Validação visual/leitor de tela em aparelho físico continua com o dono.
 
 ## 6. Assinatura
 
@@ -256,14 +263,16 @@ versão corrigida após a auditoria da rodada 1.**
   lançamento** (Lançamentos: lista, criação, edição e exclusão). **Nenhum item promovido**: M4 continua
   `Mitigado` com a prova também no `POST` de lançamentos; M1/M2/M3 ganham a terceira tela na evidência
   (401 na carga/escrita/exclusão, storage zero, ids opacos e URL sem `usuarioId`). A decisão de screenshot (RA8)
-  não muda, mas o **escopo** foi ampliado a **valor e descrição de lançamentos na lista** (com os nomes de
-  conta/categoria) e à **observação no formulário de edição**. **Limitações registradas** (D35): tipos
-  `TRANSFERENCIA`/`AJUSTE` criados no web fazem a lista falhar fechada até F1-T04/T07-mobile; o limite de 1.000 da
-  rota de compatibilidade (acima → 422 `CONSULTA_MUITO_AMPLA`) é F1-T06. Evidência: gate full verde — 30
-  suítes/339 testes; testes citados em M1/M2/M3/M4/M5/SM8/SM10; decisões D34–D40.
+  não muda, mas o **escopo** foi ampliado a **valor e descrição de lançamentos na lista e no formulário**
+  (criação e edição, inclusive antes de salvar), com a observação e os nomes de conta/categoria. **Limitações
+  registradas** (D35/D44): tipos `TRANSFERENCIA`/`AJUSTE` criados no web fazem a lista falhar fechada com
+  mensagem própria até F1-T04/T07-mobile (flag `app.modulos.financas.habilitado` permanece `false`); o limite de
+  1.000 da rota de compatibilidade (acima → 422 `CONSULTA_MUITO_AMPLA`) e a lista sem virtualização são F1-T06.
+  Evidência: gate full verde — 30 suítes/349 testes; testes citados em M1/M2/M3/M4/M5/SM8/SM10; decisões
+  D34–D45 (entrega + rodada 1 de revisão).
 - **O que esta assinatura cobre:** a seção 8 do threat model do módulo (M1–M10) revisada contra o código e os testes
   do app; as ameaças/riscos descobertos na F0 (SM1–SM14); os riscos aceitos R14 e RA1–RA8; as três telas
-  financeiras (Contas, Categorias e Lançamentos) e a evidência de gate da revisão F1 (30 suítes/339 testes). Ela
+  financeiras (Contas, Categorias e Lançamentos) e a evidência de gate da revisão F1 (30 suítes/349 testes). Ela
   declara o que o app **já controla**, o que está **parcial** e o que depende de fase.
 - **O que esta assinatura não cobre:** o documento web §8 **continua marcado como pendente** de revisão/assinatura
   até o dono linkar este arquivo; nenhum arquivo do `organiza-ai-web` foi editado. Não cobre as demais telas
@@ -272,8 +281,8 @@ versão corrigida após a auditoria da rodada 1.**
   revisão humana antes do release 4.0.
 - **Decisão registrada:** `docs/auto/DECISOES-F0.md` — seção F0-T09-mobile (D60–D70) e "Correções da auditoria da
   F0-T09-mobile" (D67–D70); `docs/auto/DECISOES-F1.md` — F1-T01-mobile (D1–D9, correções D10–D17), F1-T02-mobile
-  (D18–D27, correções D28–D33) e F1-T03-mobile (D34–D40). Os commits locais seguem o `npm run verify` full verde, na
-  branch `fase/F1`; sem push.
+  (D18–D27, correções D28–D33) e F1-T03-mobile (D34–D40, correções D41–D45). Os commits locais seguem o
+  `npm run verify` full verde, na branch `fase/F1`; sem push.
 - **Revisores:** o `reviewer` e o `security-auditor` são chamados pelo orquestrador depois desta entrega (modo
   Desktop, etapa pulada pelo executor).
 

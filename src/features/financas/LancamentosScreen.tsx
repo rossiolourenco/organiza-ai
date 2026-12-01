@@ -7,8 +7,8 @@ import {
 import { useAuth } from '../../state/AuthProvider';
 import { ApiError, isNetworkError } from '../../services/api';
 import {
-  atualizarLancamento, criarLancamento, excluirLancamento, listarCategorias, listarContas,
-  listarLancamentos,
+  atualizarLancamento, criarLancamento, excluirLancamento, LancamentoNaoSuportadoError,
+  listarCategorias, listarContas, listarLancamentos,
 } from '../../services/financas';
 import {
   CategoriaFinanceira, ContaFinanceira, LancamentoFinanceiro, LancamentoFinanceiroCriacao,
@@ -25,6 +25,14 @@ import { ModuloSeletor } from './ModuloSeletor';
 
 /** Converte o erro do transporte no que a tela exibe; `detail`/corpo cru nunca são lidos. */
 function problemaDe(erro: unknown): ErroDeFormulario {
+  if (erro instanceof LancamentoNaoSuportadoError) {
+    // D35: fail closed explícito, sem dado, até a F1-T04/T07-mobile exibirem transferência/ajuste.
+    return {
+      mensagem: 'Esta versão do app ainda não exibe transferências ou ajustes. '
+        + 'Atualize o app para ver todos os lançamentos.',
+      campos: {},
+    };
+  }
   if (erro instanceof ApiError) return traduzirErroDeTransporte(erro);
   // Sem `ApiError`, não repassa `Error.message` cru (pode vir de qualquer camada): falha de rede usa
   // o texto padrão do transporte; o resto cai no genérico. Corpo fora do contrato também cai aqui.
@@ -198,6 +206,7 @@ export default function LancamentosScreen() {
 
   function abrirNova() {
     if (acoesBloqueadas || erroCarga) return;
+    chavePendente.current = null;
     limparMensagens();
     setEditando(null);
     setFormAberto(true);
@@ -206,6 +215,7 @@ export default function LancamentosScreen() {
 
   function abrirEdicao(lancamento: LancamentoFinanceiro) {
     if (acoesBloqueadas || erroCarga) return;
+    chavePendente.current = null;
     limparMensagens();
     setEditando(lancamento);
     setFormAberto(true);
@@ -213,6 +223,9 @@ export default function LancamentosScreen() {
   }
 
   function fecharFormulario() {
+    // A chave vale só para a sessão do formulário aberta: fechar/abrir de novo renova o envio, mesmo
+    // com payload idêntico (D42). A retentativa sem fechar continua reusando a mesma chave.
+    chavePendente.current = null;
     setEditando(null);
     setFormAberto(false);
     setFormChave(chave => chave + 1);
@@ -239,6 +252,7 @@ export default function LancamentosScreen() {
 
   function removerEdicaoSeFor(lancamentoId: number) {
     if (editando?.id !== lancamentoId) return;
+    chavePendente.current = null;
     setEditando(null);
     setFormAberto(false);
     setFormChave(chave => chave + 1);
@@ -347,8 +361,8 @@ export default function LancamentosScreen() {
 
   return <Screen title="Lançamentos" eyebrow="FINANÇAS" subtitle="Receitas e despesas do seu dia a dia."
     headerExtra={<ModuloSeletor />}
-    refreshing={carregando && lancamentos.length > 0}
-    onRefresh={() => { void carregar(); }}
+    refreshing={!formAberto && carregando && lancamentos.length > 0}
+    onRefresh={formAberto ? undefined : () => { void carregar(); }}
     action={<Button title="Novo" icon="plus" compact disabled={indisponivel} onPress={abrirNova} />}>
     {feedback ? <Text accessibilityLiveRegion="polite"
       style={{ color: colors.success, fontSize: tokens.font.caption }}>{feedback}</Text> : null}
@@ -361,7 +375,7 @@ export default function LancamentosScreen() {
     {erroCarga ? <ErrorState message={erroCarga} retry={() => { void carregar(); }} /> : <>
       {formAberto ? <LancamentoFormulario key={formChave} lancamento={editando}
         contas={contas} categorias={categorias} salvando={salvando}
-        bloqueado={acoesBloqueadas && !salvando} esperaSegundos={esperaSegundos}
+        bloqueado={acoesBloqueadas} esperaSegundos={esperaSegundos}
         erroGeral={erro} errosCampo={errosCampo}
         onSalvar={dados => { void salvar(dados); }}
         onCancelar={fecharFormulario}
