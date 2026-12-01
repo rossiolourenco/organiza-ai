@@ -278,6 +278,18 @@ export default function LancamentosScreen() {
   }, [server, token, expire]);
 
   useEffect(() => {
+    // Troca/expiração de sessão: descarta qualquer estado da sessão anterior preso em refs/timers, em
+    // vez de depender só do unmount (auditoria da F1-T04). O contador invalida cargas em voo.
+    geracao.current += 1;
+    chavePendente.current = null;
+    enviando.current = false;
+    acaoEmVoo.current = false;
+    if (timerEspera.current) {
+      clearTimeout(timerEspera.current);
+      timerEspera.current = null;
+    }
+    setConfirmando(null);
+    setEsperaSegundos(null);
     setLancamentos([]);
     setContas([]);
     setCategorias([]);
@@ -523,6 +535,9 @@ export default function LancamentosScreen() {
     mensagem: string,
   ) {
     if (!server || !token || acoesBloqueadas || acaoEmVoo.current) return;
+    // Defesa em profundidade (D143 do web): só o par canônico e com grupo conhecido é excluível; a ação
+    // já nasce desabilitada nos demais estados, mas o estado pode mudar entre a confirmação e o envio.
+    if (transferencia.estado !== 'completa') return;
     if (!transferencia.grupoId) return;
     const grupoId = transferencia.grupoId;
     acaoEmVoo.current = true;
@@ -617,7 +632,9 @@ export default function LancamentosScreen() {
           transferencia={linha.transferencia} contas={contas} bloqueado={acoesBloqueadas}
           onEditar={abrirEdicaoTransferencia}
           onExcluir={alvo => {
-            if (!acoesBloqueadas) setConfirmando({ tipo: 'TRANSFERENCIA', transferencia: alvo });
+            if (!acoesBloqueadas && alvo.estado === 'completa' && alvo.grupoId) {
+              setConfirmando({ tipo: 'TRANSFERENCIA', transferencia: alvo });
+            }
           }} />)}
     </>}
 

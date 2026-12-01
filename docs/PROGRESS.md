@@ -34,7 +34,7 @@ _Última atualização: 2026-12-01_
 2. Acompanhar a primeira execução do `CI Mobile` (secret `DEV_STANDARDS_TOKEN` já criado).
 3. Publicar o 3.3.1 nas lojas (pré-requisito).
 4. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência do dono**, fora do escopo das sub-tarefas da F0.
-5. Próxima parte mobile da F1 (transferências/ajustes/saldos/filtros) consumindo os contratos do web.
+5. Próxima parte mobile da F1 (ajustes/saldos/filtros) consumindo os contratos do web.
 
 ## Decisões recentes
 | Data | Decisão | Registro |
@@ -150,9 +150,9 @@ _Última atualização: 2026-12-01_
   seguem com F1-T10-mobile/3.4/LGPD, como nas telas anteriores.
 - F1-T04-mobile (2026-12-01): transferências entre contas na aba Lançamentos — criação/edição/exclusão pela unidade
   (`grupoId`), linha consolidada sem sinal, `Idempotency-Key` só no POST, `versao` no PUT, 409/404/401/429, contas
-  arquivadas só na edição e aviso de moedas diferentes. `npm run verify` full **verde** (33 suítes / 393 testes,
-  typecheck, lint e export Web/iOS/Android); commit local na `fase/F1`, sem push. Nenhum teste existente foi
-  alterado/desativado.
+  arquivadas só na edição e aviso de moedas diferentes. `npm run verify` full **verde** (33 suítes / 397 testes,
+  typecheck, lint e export Web/iOS/Android); commit local na `fase/F1`, sem push. Fixtures de Lançamentos
+  atualizados com os campos novos; nenhuma asserção removida/desativada.
 - F1-T04-mobile (F1-T06/F1-T05): a lista continua na rota de compatibilidade (limite de 1.000, sem virtualização);
   filtros/paginação e saldos seguem com F1-T06/F1-T05. O filtro por conta do RF-03 não tem caso de uso sem filtro.
 - F1-T04-mobile (RA8): a captura de tela/app switcher passa a expor também **valor/descrição e nomes de conta das

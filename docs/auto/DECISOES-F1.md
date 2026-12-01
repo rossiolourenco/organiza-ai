@@ -692,3 +692,49 @@
   conta (RF-03) não tem caso de uso sem filtros; saldos/totais são F1-T05; a chave de idempotência em memória
   (fechar o app perde a retentativa) segue como risco aceito (W12 do web) e a validação em aparelho físico segue
   com o dono.
+
+## Correções da revisão/auditoria da F1-T04-mobile (rodada 1, 2026-12-01)
+
+> `reviewer`: **APROVADO COM RESSALVAS** (5 baixos); `security-auditor`: **SEM ACHADO BLOQUEANTE/ALTO/MÉDIO**
+> (2 baixos). Correções aplicadas em um commit, sem enfraquecer teste e sem tocar em backend/banco/Tarefas.
+
+### D53 — Exclusão de transferência exige o par canônico (defesa em profundidade)
+- **Contexto:** a ação de excluir já nascia desabilitada em `parcial`/`divergente`, mas `executarExclusaoTransferencia`
+  só checava `grupoId`. Entre a confirmação e o envio o estado pode mudar (recarga/edição concorrente), e a
+  auditoria pediu a guarda explícita como no web (`podeEditarTransferencia`).
+- **Escolha:** `onExcluir` só abre a confirmação com `estado === 'completa'` **e** `grupoId`; a função de exclusão
+  repete a checagem (`estado !== 'completa' → return`) antes de qualquer `DELETE`. Teste novo: consolidação
+  `parcial` mantém a ação desabilitada, não abre a confirmação e não dispara `DELETE`.
+- **Motivo:** o servidor garante o par (V012/serviço), mas o cliente não deve enviar uma exclusão de perna
+  inconsistente por estado obsoleto; a guarda é barata e não muda o caminho feliz.
+
+### D54 — Lacunas de teste da rodada 1
+- **Escolha:** `tests/transferencias.test.tsx` ganhou 4 cenários: (a) `409 CONTA_ARQUIVADA` na edição (o
+  `CONFLITO_CONCORRENCIA` já estava coberto) encerra e recarrega; (b) `413 CORPO_MUITO_GRANDE` no POST exibe a
+  `message` e preserva descrição/valor no formulário; (c) `401` na **exclusão** fecha a confirmação e chama
+  `expire`; (d) `parcial` não dispara `DELETE`. Nenhuma asserção existente foi removida/alterada.
+- **Motivo:** fechar os caminhos de erro que a auditoria apontou como não provados, mantendo o custo baixo
+  (mesmo padrão de mock das demais telas).
+
+### D55 — Evidência do threat model corrigida (sem promoção de status)
+- **Contexto:** a revisão F1-T04 citava `tests/transferencias.test.tsx` com o nome do teste de **carga** de
+  `tests/lancamentos.test.tsx`; a tela de transferências usa a mesma `carregar` de Lançamentos, mas não tem teste
+  próprio de 401 na carga.
+- **Escolha:** a linha de M1/SM10 passou a citar a carga em `tests/lancamentos.test.tsx` (a tela de transferências
+  reusa a mesma função) e a **exclusão** em `tests/transferencias.test.tsx` (novo teste); o resumo da revisão
+  (`:54-55`) e a seção 3.1 foram alinhados. **Nenhum status promovido**: M1/SM10 continuam `Parcial
+  (F1-T10-mobile)` e M4 segue `Mitigado`; RA8 continua **aceito**. Contagens atualizadas para **33 suítes / 397
+  testes** (44 da entrega + 4 da rodada).
+- **Motivo:** evidência rastreável é requisito da assinatura; citar um teste inexistente no arquivo seria prova
+  falsa.
+
+### D56 — Limpeza explícita na troca de sessão
+- **Contexto:** a tela zerava listas/formulário no efeito de sessão, mas `chavePendente`, a confirmação de
+  exclusão, a espera do 429 e o timer só eram limpos no unmount ou no fluxo de 401 que fechava o formulário.
+- **Escolha:** o efeito que depende de `carregar` (sessão/token) agora invalida a geração em voo
+  (`geracao.current += 1`) e limpa **explicitamente** `chavePendente.current`, `enviando`/`acaoEmVoo`, o timer de
+  espera e `setConfirmando(null)`/`setEsperaSegundos(null)` antes de recarregar. Sem teste direto novo: a troca de
+  sessão no harness derruba a árvore pelo `AuthProvider`; o caminho observável segue coberto pelos testes de 401.
+- **Motivo:** evita carregar estado da sessão anterior (chave/timer/confirmação) para uma nova sessão, mesmo que
+  hoje a tela seja desmontada pelo guard de sessão; é higiene de estado, sem mudança de comportamento no caminho
+  feliz.

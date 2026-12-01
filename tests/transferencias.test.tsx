@@ -279,6 +279,30 @@ describe('LancamentosScreen — transferência consolidada', () => {
       .toMatchObject({ disabled: true });
   });
 
+  it('não exclui par parcial: a ação fica desabilitada e nenhum DELETE é disparado', async () => {
+    let deletes = 0;
+    comModulos(async (_url, options) => {
+      if (options.method === 'DELETE') {
+        deletes += 1;
+        return { ok: true, status: 204 };
+      }
+      if (_url.endsWith('/api/financas/lancamentos')) return resposta([saida]);
+      if (_url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
+        return resposta([corrente, poupanca]);
+      }
+      return resposta([alimentacao, restaurante]);
+    });
+    renderLancamentos();
+
+    await screen.findByText('Para a poupança');
+    const excluir = screen.getByLabelText(/^Excluir transferência /);
+    expect(excluir.props.accessibilityState).toMatchObject({ disabled: true });
+    fireEvent.press(excluir);
+
+    expect(screen.queryByText('Excluir transferência?')).toBeNull();
+    expect(deletes).toBe(0);
+  });
+
   it('mostra pendente quando pagoEm é nulo e a conta arquivada usada pelo histórico', async () => {
     const antiga = conta({ id: 14, nome: 'Conta antiga', arquivada: true });
     comModulos(leituras({
@@ -413,6 +437,28 @@ describe('LancamentosScreen — criação de transferência', () => {
 
     await screen.findAllByText('A conta de destino precisa ser diferente da de origem.');
     expect(screen.getByLabelText('Descrição').props.value).toBe('Para a poupança');
+  });
+
+  it('explica o 413 CORPO_MUITO_GRANDE e preserva o formulário', async () => {
+    comEscrita(async (_url, options) => {
+      if (options.method === 'POST') {
+        return resposta({
+          code: 'CORPO_MUITO_GRANDE',
+          message: 'O corpo da requisição excede o limite de 64 KB.',
+        }, 413);
+      }
+      return resposta([]);
+    }, { lancamentos: [] });
+    renderLancamentos();
+
+    await screen.findByText('Nenhum lançamento por aqui');
+    abrirNovaTransferencia();
+    preencherTransferencia();
+    fireEvent.press(screen.getByLabelText('Transferir'));
+
+    await screen.findByText('O corpo da requisição excede o limite de 64 KB.');
+    expect(screen.getByLabelText('Descrição').props.value).toBe('Para a poupança');
+    expect(screen.getByLabelText('Valor da transferência').props.value).toBe('R$ 500,00');
   });
 
   it('avisa (sem bloquear) quando as contas usam moedas diferentes', async () => {
@@ -565,6 +611,37 @@ describe('LancamentosScreen — edição de transferência', () => {
     await waitFor(() => expect(listas).toBeGreaterThanOrEqual(2));
   });
 
+  it('409 CONTA_ARQUIVADA na edição encerra e recarrega', async () => {
+    let listas = 0;
+    comModulos(async (url, options) => {
+      if (options.method === 'PUT') {
+        return resposta({
+          code: 'CONTA_ARQUIVADA',
+          message: 'A conta está arquivada. Desarquive-a para usar.',
+        }, 409);
+      }
+      if (url.endsWith('/api/financas/lancamentos')) {
+        listas += 1;
+        return resposta([saida, entrada]);
+      }
+      if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
+        return resposta([corrente, poupanca]);
+      }
+      return resposta([alimentacao, restaurante]);
+    });
+    renderLancamentos();
+
+    await screen.findByText('Para a poupança');
+    fireEvent.press(screen.getByLabelText(
+      'Editar transferência Para a poupança (Conta corrente → Poupança, 05/12/2026)'));
+    await screen.findByText('Editar transferência');
+    fireEvent.press(screen.getByLabelText('Salvar transferência'));
+
+    await screen.findByText('A conta está arquivada. Desarquive-a para usar.');
+    expect(screen.queryByLabelText('Descrição')).toBeNull();
+    await waitFor(() => expect(listas).toBeGreaterThanOrEqual(2));
+  });
+
   it('404 na edição recarrega a lista e encerra a edição', async () => {
     comModulos(async (url, options) => {
       if (options.method === 'PUT') {
@@ -659,6 +736,28 @@ describe('LancamentosScreen — exclusão de transferência', () => {
     await screen.findByText(
       'A transferência foi alterada por outra sessão. Recarregue e tente novamente.');
     await waitFor(() => expect(listas).toBeGreaterThanOrEqual(2));
+  });
+
+  it('401 na exclusão encerra a sessão e fecha a confirmação', async () => {
+    comModulos(async (url, options) => {
+      if (options.method === 'DELETE') {
+        return resposta({ code: 'NAO_AUTENTICADO', message: 'Sessão expirada.' }, 401);
+      }
+      if (url.endsWith('/api/financas/lancamentos')) return resposta([saida, entrada]);
+      if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
+        return resposta([corrente, poupanca]);
+      }
+      return resposta([alimentacao, restaurante]);
+    });
+    renderLancamentos();
+
+    await screen.findByText('Para a poupança');
+    fireEvent.press(screen.getByLabelText(/^Excluir transferência /));
+    await screen.findByText('Excluir transferência?');
+    fireEvent.press(screen.getByLabelText('Excluir transferência'));
+
+    await waitFor(() => expect(sessionStorage.write).toHaveBeenCalledWith(null));
+    expect(screen.queryByText('Excluir transferência?')).toBeNull();
   });
 });
 
