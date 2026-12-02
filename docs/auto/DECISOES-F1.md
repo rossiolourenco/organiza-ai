@@ -916,7 +916,7 @@
 - **Opções:** (a) manter as duas leituras e escolher em tempo de execução; (b) migrar a tela e remover
   `listarLancamentos` do serviço; (c) manter `listarLancamentos` morto como fallback.
 - **Escolha:** (b). `lerLancamentos` **permanece** como validador dos itens (a consulta e o histórico reutilizam o
-  mesmo rigor, inclusive a falha fechada de `AJUSTE` até a F1-T07-mobile); `consultarLancamentos`,
+  mesmo rigor, inclusive a falha fechada de `AJUSTE` até a F1-T07-mobile — removida em D94); `consultarLancamentos`,
   `historicoLancamento` e `acoesEmLote` entram no serviço. Nenhum caminho do app chama a rota legada.
 - **Motivo:** evita um segundo caminho sem paginação e o 422 de 1.000 itens; a validação de item é compartilhada
   em vez de duplicada. A rota antiga e o teto saem na limpeza/F1-T10, quando o contrato permitir.
@@ -1251,3 +1251,42 @@
   garantem a direção e a decisão está registrada em D89.
 - **F1-T10:** rota legada/teto/`Deprecation`, 429 por instância (DD-02), 401 dos providers, cache HTTP, backup do
   token e chave sem Web Crypto seguem com F1-T10-mobile/3.4/LGPD.
+
+## Correções da revisão/auditoria da F1-T07-mobile (rodada 1, 2026-12-01)
+
+### D98 — Texto de contrato da consulta e provas de rota/pagamento da edição
+- **Contexto:** o `reviewer` achou (baixo) o comentário de `lerConsulta` dizendo que `AJUSTE` continuava em falha
+  fechada; o teste de exclusão aceitava qualquer `DELETE` (uma regressão para `/lancamentos/{id}` passaria) e a
+  edição de ajuste pago não provava a preservação/limpeza de `pagoEm`.
+- **Escolha:** o comentário passa a dizer que `TRANSFERENCIA` (F1-T04) e `AJUSTE` (F1-T07) são aceitos; o mock de
+  exclusão captura a URL e exige `/api/financas/ajustes/{id}` **sem** `/lancamentos/` (a rota individual responde
+  422 `AJUSTE_EM_ROTA_PROPRIA`); novos cenários editam um ajuste com `pagoEm` preenchido (preserva a data no `PUT`)
+  e desmarcam “Já foi pago” (`pagoEm: null`), ambos com a `versao` lida.
+- **Motivo:** provar o caminho único de escrita e o status que o usuário vê, em vez de confiar no mock.
+
+### D99 — `corpoDoAjuste()` valida e reduz o corpo antes do `fetch`
+- **Contexto:** o `security-auditor` apontou (baixo) que `criarAjuste`/`atualizarAjuste` enviavam o objeto da tela
+  sem a defesa em profundidade que o lote já tinha (`corpoDoLote`).
+- **Escolha:** `corpoDoAjuste(dados, exigirVersao)` valida `direcao` (`POSITIVO`/`NEGATIVO`), `valorCentavos`
+  (>0 e teto), `data` civil, `contaId` positivo, `pagoEm` nulo/data civil, `descricao`/`observacao` com os mesmos
+  limites/defesa de texto do lançamento e, no `PUT`, `versao` inteira segura (0+). Devolve **só** os campos do
+  contrato (sem `moeda`, categoria, tipo ou ids de espaço/usuário), então campo a mais não vira corpo de escrita;
+  a recusa acontece antes do `fetch` com mensagem genérica.
+- **Motivo:** consiste com `corpoDoLote` e não confia só no formulário (defesa em profundidade); o servidor continua
+  sendo a autoridade.
+
+### D100 — RA8/SM8 incluem ajustes, sem mudar decisão ou severidade
+- **Contexto:** o threat model já listava ajustes em M5/§1, mas as linhas SM8/RA8 ainda falavam só de lançamentos e
+  transferências.
+- **Escolha:** SM8 e RA8 passam a citar **valor/descrição/direção de ajustes** na lista e no formulário e a
+  ampliação da F1-T07-mobile; a decisão (**aceito**) e a severidade (**média**) continuam as mesmas, sem dependência
+  nova.
+- **Motivo:** manter a evidência de screenshot/app switcher coerente entre M5, SM8 e RA8.
+
+### D101 — Evidência da rodada
+- **Escolha:** **5 testes novos** (522 → **527**), sem remover/afrouxar asserção: 3 de serviço (corpo inválido no
+  `POST`/`PUT`, `versao` inválida e corpo reduzido sem campos a mais) e 2 da tela (URL do `DELETE` na rota própria;
+  edição preservando/limpando `pagoEm`).
+- **Evidência:** `npm run verify` **full verde** em 2026-12-01 — **43 suítes / 527 testes**, typecheck, lint e
+  export Web/iOS/Android; sem dependência nova e sem arquivo do web editado.
+- **Motivo:** cada achado tem prova observável; a contagem sobe só com comportamento novo.

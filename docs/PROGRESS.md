@@ -48,6 +48,7 @@ _Última atualização: 2026-12-01_
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T07-mobile (rodada 1): comentário de `lerConsulta` alinhado (aceita `TRANSFERENCIA`/`AJUSTE` desde F1-T04/T07); `corpoDoAjuste()` valida e reduz o corpo antes do `fetch` (direção/valor/data/conta/`pagoEm`/textos e `versao` só no PUT, sem campo a mais); teste de exclusão prova a URL `/api/financas/ajustes/{id}` (sem `/lancamentos/`); edição de ajuste pago preserva e desmarcar “Já foi pago” envia `pagoEm: null`; RA8/SM8 passam a citar ajustes sem mudar decisão/severidade; 5 testes novos e gate **43 suítes / 527 testes** | `docs/auto/DECISOES-F1.md` (D98–D101), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T07-mobile: **ajuste de saldo** no app — `POST /financas/ajustes` (`Idempotency-Key`), `PUT`/`DELETE /ajustes/{id}` com `versao` (só no PUT) e `Location` não seguido; modo “Ajuste de saldo” no formulário (direção Entrada/Saída, valor/data/conta/descrição/observação, `pagoEm` opcional, sem categoria/moeda); lista com sinal da direção, “Sem categoria” e badge; filtro `tipo=AJUSTE`; ajuste **fora do lote** (sem checkbox, ignorado por “Selecionar todos” e pelo corpo); histórico com “Direção do ajuste”; 409/404 encerram edição e recarregam, 422/429/401 no padrão e storage zero; **falha fechada de `AJUSTE` removida** (`LancamentoNaoSuportadoError` apagado); gate **43 suítes / 522 testes** | `docs/auto/DECISOES-F1.md` (D89–D97), spec `F1-T07` §8/§14 |
 | 2026-12-01 | F1-T07-mobile (condição da flag D231/D35): as partes `-mobile` de **F1-T04 e F1-T07** agora tratam transferência e ajuste (exibição, filtro, edição/exclusão por rota própria e fora do lote); a exigência da D231 está atendida nas duas superfícies. `app.modulos.financas.habilitado` continua **desligada em produção** até o fechamento da fase (F1-T08/T09/T10) — nenhum status do threat model foi promovido sem prova | `docs/auto/DECISOES-F1.md` (D96), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T06-mobile (rodada 1): 404 de conta/categoria no filtro é **descartado com recarga única e aviso**, "Filtros" fica habilitado e o erro oferece "Limpar filtros" (D81); par de transferência dividido entre páginas avisa "pode estar na próxima página" (nunca suporte) e só libera editar/excluir/histórico com o par completo (D82); data parcial bloqueia "Aplicar" com prop aditiva `onValidade` (D83); alvos de toque ≥48 px nos controles novos e `KeyboardAvoidingView` no bottom sheet (D84/D85); "Voltar" do Android fecha o histórico via `useFocusEffect` (D86); 401 no "Carregar mais" da consulta/histórico e retentativa manual do lote após erro de rede cobertos (D87); gate **40 suítes / 488 testes** | `docs/auto/DECISOES-F1.md` (D81–D88), spec `F1-T06` §8/§9 |
@@ -234,6 +235,11 @@ _Última atualização: 2026-12-01_
   zero. `npm run verify` full **verde** (43 suítes / 522 testes, typecheck, lint e export Web/iOS/Android); commit
   local na `fase/F1`, sem push. Nenhum teste existente enfraquecido — as fixtures ganharam `direcaoAjuste: null` e
   a asserção de falha fechada virou prova de exibição.
+- F1-T07-mobile (rodada 1, D98–D101): comentário de `lerConsulta` corrigido; `corpoDoAjuste()` valida e reduz o
+  corpo antes do `fetch` (direção/valor/data/conta/`pagoEm`/textos e `versao` só no PUT, sem campo a mais); teste de
+  exclusão prova `/api/financas/ajustes/{id}` sem `/lancamentos/`; edição de ajuste pago preserva `pagoEm` e
+  desmarcar “Já foi pago” envia `null`; RA8/SM8 citam ajustes sem mudar decisão/severidade. Gate **43 suítes / 527
+  testes**.
 - F1-T07-mobile (RA8): a captura de tela/app switcher passa a expor também **valor, descrição e direção de
   ajustes** na lista e no formulário; risco segue **aceito** (média), sem dependência nova, revisão em F2/F1-T10.
 - F1-T07-mobile: validação em aparelho físico pendente (direção Entrada/Saída no formulário, leitor de tela nos

@@ -169,6 +169,69 @@ describe('excluirAjuste', () => {
   });
 });
 
+describe('validação do corpo do ajuste antes do fetch', () => {
+  it('recusa criação fora do contrato sem chamar a API', () => {
+    const invalidos: unknown[] = [
+      { ...dados, direcao: 'ENTRADA' },
+      { ...dados, valorCentavos: 0 },
+      { ...dados, valorCentavos: -5000 },
+      { ...dados, valorCentavos: 50.5 },
+      { ...dados, valorCentavos: '5000' },
+      { ...dados, valorCentavos: 10_000_000_000_001 },
+      { ...dados, data: '2026-02-30' },
+      { ...dados, data: '05/12/2026' },
+      { ...dados, contaId: 0 },
+      { ...dados, contaId: 1.5 },
+      { ...dados, contaId: '12' },
+      { ...dados, pagoEm: '2026-12-05T00:00:00Z' },
+      { ...dados, descricao: '' },
+      { ...dados, descricao: '   ' },
+      { ...dados, descricao: 'a'.repeat(201) },
+      { ...dados, descricao: '<script>' },
+      { ...dados, observacao: 'a'.repeat(2001) },
+      { ...dados, observacao: '<b>' },
+      { ...dados, observacao: 'a\u0000b' },
+      null,
+    ];
+    for (const invalido of invalidos) {
+      expect(() => criarAjuste(
+        SERVER, TOKEN, invalido as AjusteSaldoCriacao, 'chave-1',
+      )).toThrow('Dados do ajuste inválidos.');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('recusa versão/data/conta inválidas no PUT sem chamar a API', () => {
+    const invalidos: unknown[] = [
+      { ...dados, versao: -1 },
+      { ...dados, versao: 1.5 },
+      { ...dados, versao: '0' },
+      { ...dados, versao: Number.MAX_SAFE_INTEGER + 1 },
+      { ...dados, versao: undefined },
+      { ...dados, versao: 0, data: '2026-02-30' },
+    ];
+    for (const invalido of invalidos) {
+      expect(() => atualizarAjuste(
+        SERVER, TOKEN, 43, invalido as AjusteSaldoAtualizacao,
+      )).toThrow('Dados do ajuste inválidos.');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('envia só os campos do contrato, mesmo com campos a mais no objeto', async () => {
+    fetchMock.mockResolvedValue(resposta(ajuste, 201));
+    const comExtras = {
+      ...dados, moeda: 'USD', categoriaId: 34, tipo: 'AJUSTE', espacoId: 9, usuarioId: 7,
+    } as unknown as AjusteSaldoCriacao;
+    await criarAjuste(SERVER, TOKEN, comExtras, 'chave-1');
+    const corpo = JSON.parse(fetchMock.mock.calls[0][1].body) as Record<string, unknown>;
+    expect(corpo).toEqual(dados);
+    for (const campo of ['moeda', 'categoriaId', 'tipo', 'espacoId', 'usuarioId']) {
+      expect(corpo).not.toHaveProperty(campo);
+    }
+  });
+});
+
 describe('guarda de id das escritas de ajuste', () => {
   it('recusa id fora do contrato antes de chamar a API', () => {
     const corpo: AjusteSaldoAtualizacao = { ...dados, versao: 0 };

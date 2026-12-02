@@ -5,7 +5,8 @@ import {
   categoriaPaiIdValido, corCategoriaValida, iconeCategoriaValido, naturezaCategoriaValida,
 } from '../domain/financas/categorias';
 import {
-  pagoEmValido, tipoLancamentoFinanceiroValido, valorLancamentoValido,
+  descricaoLancamentoValida, observacaoLancamentoValida, pagoEmValido,
+  tipoLancamentoFinanceiroValido, valorLancamentoValido,
 } from '../domain/financas/lancamentos';
 import { direcaoAjusteValida } from '../domain/financas/ajustes';
 import { FILTROS_VAZIOS, normalizarTextoBusca } from '../domain/financas/consulta-lancamentos';
@@ -432,9 +433,9 @@ function cursorValido(cursor: unknown): cursor is string {
 /**
  * Lê o corpo de `GET /api/financas/lancamentos/consulta` (spec F1-T06 §8.2).
  *
- * Recusa a resposta inteira fora do contrato: `itens` pelo mesmo rigor do DTO da F1-T03 (inclusive a falha fechada
- * de `AJUSTE` até a F1-T07-mobile), `temMais` booleano e `proximoCursor` nulo exatamente quando `temMais=false`
- * (com `temMais=true` o cursor é obrigatório, senão "Carregar mais" não teria como continuar).
+ * Recusa a resposta inteira fora do contrato: `itens` pelo mesmo rigor do DTO da F1-T03, incluindo a perna
+ * `TRANSFERENCIA` (F1-T04) e o `AJUSTE` (F1-T07), `temMais` booleano e `proximoCursor` nulo exatamente quando
+ * `temMais=false` (com `temMais=true` o cursor é obrigatório, senão "Carregar mais" não teria como continuar).
  */
 export function lerConsulta(body: unknown): ConsultaLancamentosResposta {
   if (typeof body !== 'object' || body === null) {
@@ -739,10 +740,53 @@ function caminhoAjuste(id: number): string {
 }
 
 /**
+ * Confere e monta o corpo do ajuste antes do `fetch` (defesa em profundidade sobre o formulário).
+ *
+ * Exige direção do contrato (`POSITIVO`/`NEGATIVO`), magnitude positiva dentro do teto, data civil, conta
+ * positiva, `pagoEm` nulo/data civil, `descricao`/`observacao` na mesma defesa de texto do lançamento e, no
+ * `PUT` (`exigirVersao`), a `versao` inteira segura. Devolve **só** os campos do contrato — sem `moeda`,
+ * categoria, tipo ou ids de espaço/usuário —, então um objeto com campo a mais nunca vira corpo de escrita. A
+ * mensagem é genérica e nunca exibida crua; o servidor continua sendo a autoridade do conteúdo.
+ */
+function corpoDoAjuste(
+  dados: AjusteSaldoCriacao | AjusteSaldoAtualizacao,
+  exigirVersao: boolean,
+): AjusteSaldoCriacao | AjusteSaldoAtualizacao {
+  if (!dados || typeof dados !== 'object'
+    || !direcaoAjusteValida(dados.direcao)
+    || !valorLancamentoValido(dados.valorCentavos)
+    || typeof dados.data !== 'string' || !dataApiValida(dados.data)
+    || !idPositivo(dados.contaId)
+    || !pagoEmValido(dados.pagoEm)
+    || !descricaoLancamentoValida(dados.descricao)
+    || !observacaoLancamentoValida(dados.observacao)) {
+    throw new Error('Dados do ajuste inválidos.');
+  }
+
+  const corpo: AjusteSaldoCriacao = {
+    direcao: dados.direcao,
+    descricao: dados.descricao.trim(),
+    valorCentavos: dados.valorCentavos,
+    data: dados.data,
+    pagoEm: dados.pagoEm,
+    contaId: dados.contaId,
+    observacao: dados.observacao === null || dados.observacao === undefined
+      ? null : dados.observacao.trim() || null,
+  };
+  if (!exigirVersao) return corpo;
+
+  const versao = (dados as AjusteSaldoAtualizacao).versao;
+  if (typeof versao !== 'number' || !Number.isSafeInteger(versao) || versao < 0) {
+    throw new Error('Dados do ajuste inválidos.');
+  }
+  return { ...corpo, versao };
+}
+
+/**
  * `POST /api/financas/ajustes` com `Idempotency-Key` (RN-100) — 201 devolve o `LancamentoFinanceiroResponse`
  * (`tipo=AJUSTE`, `direcaoAjuste`), sem categoria. A chave é reusada na retentativa do mesmo payload e o
- * `Location` do 201 **não** é seguido (o corpo é a leitura canônica). A resposta é validada antes de virar
- * estado da tela (`lerLancamento`).
+ * `Location` do 201 **não** é seguido (o corpo é a leitura canônica). O corpo e a resposta são validados antes
+ * de virar estado da tela (`corpoDoAjuste`/`lerLancamento`).
  */
 export function criarAjuste(
   server: string,
@@ -753,10 +797,11 @@ export function criarAjuste(
   if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim()) {
     throw new Error('Chave de idempotência ausente.');
   }
+  const corpo = corpoDoAjuste(dados, false);
   return request<unknown>(server, AJUSTES, {
     method: 'POST',
     headers: { 'Idempotency-Key': idempotencyKey },
-    body: JSON.stringify(dados),
+    body: JSON.stringify(corpo),
   }, token).then(lerLancamento);
 }
 
@@ -770,9 +815,10 @@ export function atualizarAjuste(
   id: number,
   dados: AjusteSaldoAtualizacao,
 ): Promise<LancamentoFinanceiro> {
+  const corpo = corpoDoAjuste(dados, true);
   return request<unknown>(server, caminhoAjuste(id), {
     method: 'PUT',
-    body: JSON.stringify(dados),
+    body: JSON.stringify(corpo),
   }, token).then(lerLancamento);
 }
 

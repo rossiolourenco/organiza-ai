@@ -481,6 +481,59 @@ describe('LancamentosScreen — edição de ajuste', () => {
     await screen.findByText('Ajuste atualizado.');
   });
 
+  it('edita ajuste já pago preservando o pagoEm lido no corpo do PUT', async () => {
+    const pago = { ...ajustePositivo, pagoEm: '2026-12-05' };
+    const envio: { corpo?: Record<string, unknown> } = {};
+    comModulos(async (url, options) => {
+      if (options.method === 'PUT') {
+        envio.corpo = JSON.parse(String(options.body)) as Record<string, unknown>;
+        return resposta({ ...pago, valorCentavos: 6000, versao: 5 });
+      }
+      return leituras({ lancamentos: [pago] })(url);
+    });
+    renderLancamentos();
+
+    await screen.findByText('Correção do saldo inicial');
+    fireEvent.press(screen.getByLabelText('Editar ajuste Correção do saldo inicial'));
+    await screen.findByText('Editar ajuste');
+    fireEvent.changeText(screen.getByLabelText('Valor do ajuste'), '60,00');
+    fireEvent.press(screen.getByLabelText('Salvar alterações'));
+
+    await waitFor(() => expect(envio.corpo).toBeTruthy());
+    expect(envio.corpo).toMatchObject({
+      direcao: 'POSITIVO',
+      valorCentavos: 6000,
+      data: '2026-12-05',
+      pagoEm: '2026-12-05',
+      contaId: 12,
+      versao: 4,
+    });
+    await screen.findByText('Ajuste atualizado.');
+  });
+
+  it('desmarcar "Já foi pago" na edição envia pagoEm nulo', async () => {
+    const pago = { ...ajustePositivo, pagoEm: '2026-12-05' };
+    const envio: { corpo?: Record<string, unknown> } = {};
+    comModulos(async (url, options) => {
+      if (options.method === 'PUT') {
+        envio.corpo = JSON.parse(String(options.body)) as Record<string, unknown>;
+        return resposta({ ...ajustePositivo, versao: 5 });
+      }
+      return leituras({ lancamentos: [pago] })(url);
+    });
+    renderLancamentos();
+
+    await screen.findByText('Correção do saldo inicial');
+    fireEvent.press(screen.getByLabelText('Editar ajuste Correção do saldo inicial'));
+    await screen.findByText('Editar ajuste');
+    fireEvent.press(screen.getByLabelText('Já foi pago'));
+    fireEvent.press(screen.getByLabelText('Salvar alterações'));
+
+    await waitFor(() => expect(envio.corpo).toBeTruthy());
+    expect(envio.corpo).toMatchObject({ pagoEm: null, versao: 4, direcao: 'POSITIVO' });
+    await screen.findByText('Ajuste atualizado.');
+  });
+
   it('409 CONFLITO_CONCORRENCIA recarrega a lista e encerra a edição', async () => {
     let listas = 0;
     comModulos(async (url, options) => {
@@ -538,12 +591,12 @@ describe('LancamentosScreen — edição de ajuste', () => {
 
 describe('LancamentosScreen — exclusão de ajuste', () => {
   it('exclui pela rota própria e recarrega; 404 encerra a confirmação e recarrega', async () => {
-    let deletes = 0;
+    const deletes: string[] = [];
     let falhar404 = false;
     let listas = 0;
     comModulos(async (url, options) => {
       if (options.method === 'DELETE') {
-        deletes += 1;
+        deletes.push(url);
         if (falhar404) {
           return resposta({ code: 'NAO_ENCONTRADO', message: 'Ajuste não encontrado.' }, 404);
         }
@@ -565,7 +618,10 @@ describe('LancamentosScreen — exclusão de ajuste', () => {
       .toBeTruthy();
     fireEvent.press(screen.getByLabelText('Excluir ajuste'));
     await screen.findByText('Ajuste excluído.');
-    expect(deletes).toBe(1);
+    expect(deletes).toHaveLength(1);
+    // A rota individual de lançamento recusa ajuste (422 AJUSTE_EM_ROTA_PROPRIA): a URL tem que ser a própria.
+    expect(deletes[0]).toMatch(/\/api\/financas\/ajustes\/99$/);
+    expect(deletes[0]).not.toContain('/lancamentos/');
 
     falhar404 = true;
     await waitFor(() => expect(screen.getByLabelText('Excluir ajuste Saque esquecido')
@@ -574,7 +630,8 @@ describe('LancamentosScreen — exclusão de ajuste', () => {
     await screen.findByText('Excluir ajuste?');
     fireEvent.press(screen.getByLabelText('Excluir ajuste'));
     await screen.findByText('Registro não encontrado. Atualize a lista.');
-    expect(deletes).toBe(2);
+    expect(deletes).toHaveLength(2);
+    expect(deletes[1]).toMatch(/\/api\/financas\/ajustes\/100$/);
     await waitFor(() => expect(listas).toBeGreaterThanOrEqual(3));
   });
 });
