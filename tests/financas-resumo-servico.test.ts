@@ -225,6 +225,42 @@ describe('resumo (GET /api/financas/resumo)', () => {
     }
   });
 
+  it('recusa texto do servidor sem o endurecimento da borda (controles/bidi/limite) — D110', () => {
+    const despesa = respostaValida.despesasPorCategoria[0];
+    const proxima = respostaValida.proximasContas[0];
+    const invalidos: unknown[] = [
+      { ...respostaValida, despesasPorCategoria: [{ ...despesa, nome: 'Moradia\u202E' }] },
+      { ...respostaValida, despesasPorCategoria: [{ ...despesa, nome: 'M'.repeat(81) }] },
+      { ...respostaValida, despesasPorCategoria: [{ ...despesa, nome: '<b>Moradia</b>' }] },
+      { ...respostaValida, proximasContas: [{ ...proxima, descricao: 'Aluguel\u202E' }] },
+      { ...respostaValida, proximasContas: [{ ...proxima, descricao: 'A'.repeat(201) }] },
+      { ...respostaValida, proximasContas: [{ ...proxima, contaNome: 'Corrente\u0007' }] },
+      { ...respostaValida, proximasContas: [{ ...proxima, contaNome: 'C'.repeat(81) }] },
+      { ...respostaValida, proximasContas: [{ ...proxima, categoriaNome: 'Aluguel<b>' }] },
+      { ...respostaValida, proximasContas: [{ ...proxima, categoriaNome: 'A'.repeat(81) }] },
+    ];
+    for (const invalido of invalidos) {
+      expect(() => lerResumo(invalido)).toThrow('Resposta inesperada do servidor.');
+    }
+    // Os limites do contrato seguem aceitos (80/200).
+    expect(lerResumo({
+      ...respostaValida,
+      despesasPorCategoria: [{ ...despesa, nome: 'M'.repeat(80) }],
+      proximasContas: [{ ...proxima, descricao: 'A'.repeat(200) }],
+    }).proximasContas[0].descricao).toHaveLength(200);
+  });
+
+  it('recusa moeda do item diferente da do envelope (D111)', () => {
+    const item = respostaValida.proximasContas[0];
+    expect(() => lerResumo({
+      ...respostaValida,
+      moeda: 'BRL',
+      proximasContas: [{ ...item, moeda: 'USD' }],
+    })).toThrow('Resposta inesperada do servidor.');
+    // O mesmo item com a moeda do envelope continua aceito, sem conversão/reescrita.
+    expect(lerResumo(respostaValida).proximasContas[0].moeda).toBe('BRL');
+  });
+
   it('propaga 401 e corpo fora do contrato como erro (Problem Details sanitizado)', async () => {
     fetchMock.mockResolvedValueOnce(resposta({ code: 'NAO_AUTENTICADO' }, 401));
     const semSessao = await resumo(SERVER, TOKEN).catch(erro => erro) as ApiError;

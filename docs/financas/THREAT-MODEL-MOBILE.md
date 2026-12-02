@@ -112,12 +112,20 @@
   mudar a decisão (aceito, média) nem adicionar dependência. Evidência: `npm run verify` **full verde** em
   2026-12-01 — **46 suítes / 554 testes** (527 da F1-T07 + 27 novos: 9 de serviço, 5 de domínio, 13 da tela),
   typecheck, lint e export Web/iOS/Android; `docs/auto/DECISOES-F1.md` D102–D109.
+- **Rodada 1 de revisão/auditoria da F1-T08-mobile (2026-12-01):** link do mês vira **"Ver todos os lançamentos"**
+  (não aplica filtro), "Atualizar"/pull mantêm o **último resumo válido** na tela (skeleton só sem dados, geração
+  descarta resposta antiga) e as asserções fixam receitas/despesas e a ordem/valores de `despesasPorCategoria`.
+  **Endurecimento de segurança**: `lerResumo` valida `nome`/`descricao`/`contaNome`/`categoriaNome` com a regra da
+  borda (controles/invisíveis/bidi/`<`/`>`, 80/200 — D110) e exige a `moeda` do item de `proximasContas` **igual à
+  do envelope** (D111); o teto defensivo de 1.000 de `despesasPorCategoria` fica documentado fora do §8 (D112).
+  **Nenhum status promovido** (M1/M2/M3/M5/SM8/SM10 inalterados). Evidência: gate full verde — **46 suítes / 558
+  testes** (554 + 4: 2 de serviço e 2 da tela); `docs/auto/DECISOES-F1.md` D110–D113.
 - **Evidência do gate (F0):** `npm run verify` **full verde** em 2026-11-29 nesta sub-tarefa — **21 suítes / 172
   testes**, typecheck, lint e export Web/Android/iOS. A entrega da F0 é **somente documentação**. As revisões
   **F1-T01-mobile** (**24 suítes / 223 testes**), **F1-T02-mobile** (**27 suítes / 280 testes**),
   **F1-T03-mobile** (**30 suítes / 349 testes**), **F1-T04-mobile** (**33 suítes / 397 testes**),
   **F1-T05-mobile** (**36 suítes / 425 testes**), **F1-T06-mobile** (**40 suítes / 488 testes** na rodada 1),
-  **F1-T07-mobile** (**43 suítes / 527 testes**) e **F1-T08-mobile** (**46 suítes / 554 testes**) repetem o gate
+  **F1-T07-mobile** (**43 suítes / 527 testes**) e **F1-T08-mobile** (**46 suítes / 558 testes**) repetem o gate
   full em 2026-12-01 com as telas financeiras de Contas (com saldos), Categorias, Lançamentos, Transferências,
   Ajustes, consulta/filtros/lote, histórico e resumo/dashboard.
 - **Como ler o status (mesmo vocabulário do documento web):**
@@ -423,7 +431,7 @@ decisão.
     receitas/despesas/resultado literais (negativo destacado), despesas por categoria raiz na ordem do servidor com
     cor validada e próximas contas na ordem do servidor; `lerResumo` recusa o §8 fora do contrato (erro com retry),
     "Atualizar"/pull descartam resposta antiga por geração, 401 → `expire` e storage zero. Evidência nas linhas de
-    M1/M2/M3/M5/SM8/SM10 e em `docs/auto/DECISOES-F1.md` (D102–D109). **Limitações:** os links de mês/categoria
+    M1/M2/M3/M5/SM8/SM10 e em `docs/auto/DECISOES-F1.md` (D102–D109; rodada 1 D110–D113). **Limitações:** os links de mês/categoria
     abrem a aba Lançamentos **sem filtro** (a tela não recebe params; filtro por mês/categoria/dia/tipo exige
     mudança própria — F1-T10/tarefa futura) e as próximas contas são só exibidas; p95/consulta única/`REPEATABLE
     READ`/teto `2^53-1` seguem com F1-T10/owner; validação visual/leitor de tela em aparelho físico com o dono.
@@ -510,10 +518,17 @@ versão corrigida após a auditoria da rodada 1.**
   receitas/despesas/resultado, categorias e próximas contas). `lerResumo` recusa o §8 fora do contrato (erro com
   retry) e "Atualizar"/pull descartam resposta antiga por geração. Evidência: gate full verde — **46 suítes/554
   testes**; testes citados em M1/M2/M3/M5/SM8/SM10; decisões D102–D109.
+- **Rodada 1 de revisão/auditoria da F1-T08-mobile (2026-12-01, modo autônomo):** link do mês vira **"Ver todos os
+  lançamentos"** (sem filtro aplicado); "Atualizar"/pull mantêm o último resumo na tela (skeleton só sem dados) e as
+  asserções fixam receitas/despesas e a ordem/valores das categorias. `lerResumo` passa a validar
+  `nome`/`descricao`/`contaNome`/`categoriaNome` com a regra da borda (controls/invisíveis/bidi/`<`/`>`, 80/200 —
+  D110) e a exigir a `moeda` do item de `proximasContas` igual à do envelope (D111); o teto de 1.000 de
+  `despesasPorCategoria` é defensivo e documentado fora do §8 (D112). **Nenhum status promovido.** Evidência: gate
+  full verde — **46 suítes/558 testes**; testes citados em M1/M2/M3/M5/SM8/SM10; decisões D110–D113.
 - **O que esta assinatura cobre:** a seção 8 do threat model do módulo (M1–M10) revisada contra o código e os testes
   do app; as ameaças/riscos descobertos na F0 (SM1–SM14); os riscos aceitos R14, R21 (web) e RA1–RA8; as telas
   financeiras de Contas (com saldos), Categorias, Lançamentos, Transferências, Ajustes, a consulta/filtros, o lote,
-  o histórico e o resumo/dashboard e a evidência de gate da revisão F1 (46 suítes/554 testes). Ela declara o que o
+  o histórico e o resumo/dashboard e a evidência de gate da revisão F1 (46 suítes/558 testes). Ela declara o que o
   app **já controla**, o que está **parcial** e o que depende de fase.
 - **O que esta assinatura não cobre:** o documento web §8 **continua marcado como pendente** de revisão/assinatura
   até o dono linkar este arquivo; nenhum arquivo do `organiza-ai-web` foi editado. Não cobre as demais telas
@@ -524,7 +539,8 @@ versão corrigida após a auditoria da rodada 1.**
   F0-T09-mobile" (D67–D70); `docs/auto/DECISOES-F1.md` — F1-T01-mobile (D1–D9, correções D10–D17), F1-T02-mobile
   (D18–D27, correções D28–D33), F1-T03-mobile (D34–D40, correções D41–D45), F1-T04-mobile (D46–D52),
   F1-T05-mobile (D57–D64, rodada 1 D65–D69), F1-T06-mobile (D70–D80, rodada 1 D81–D88), F1-T07-mobile (D89–D97) e
-  F1-T08-mobile (D102–D109). Os commits locais seguem o `npm run verify` full verde, na branch `fase/F1`; sem push.
+  F1-T08-mobile (D102–D109, rodada 1 D110–D113). Os commits locais seguem o `npm run verify` full verde, na branch
+  `fase/F1`; sem push.
 - **Revisores:** o `reviewer` e o `security-auditor` são chamados pelo orquestrador depois desta entrega (modo
   Desktop, etapa pulada pelo executor).
 

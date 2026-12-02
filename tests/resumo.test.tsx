@@ -132,10 +132,24 @@ describe('ResumoScreen — dashboard do resumo financeiro', () => {
     expect(screen.getByText('R$ 1.200,00')).toBeTruthy();
     expect(screen.getByText('R$ 1.150,00')).toBeTruthy();
     expect(screen.getByText('R$ 210,00')).toBeTruthy();
+    expect(screen.getByText('R$ 300,00')).toBeTruthy();
+    expect(screen.getByText('R$ 120,00')).toBeTruthy();
     // A soma dos blocos (1.410,00) e a diferença receitas − despesas (180,00) não são calculadas aqui.
     expect(screen.queryByText('R$ 1.410,00')).toBeNull();
     expect(screen.queryByText('R$ 180,00')).toBeNull();
     expect(screen.getByText('-R$ 25,00')).toBeTruthy();
+  });
+
+  it('mantem a ordem e os valores das despesas por categoria (ordem do servidor)', async () => {
+    comResumo(async () => resposta(resumoDoEspaco()));
+    renderResumo();
+
+    await screen.findByText('Despesas por categoria');
+    // Sem `sort`: a ordem é a do corpo (Moradia antes de Alimentação), e cada valor é o da linha.
+    const nomes = screen.getAllByText(/^(Moradia|Alimentação)$/).map(no => no.props.children);
+    expect(nomes).toEqual(['Moradia', 'Alimentação']);
+    expect(screen.getByText('R$ 100,00')).toBeTruthy();
+    expect(screen.getByText('R$ 50,00')).toBeTruthy();
   });
 
   it('exibe as arquivadas em bloco separado, fora do total (RN-015/D243)', async () => {
@@ -276,12 +290,39 @@ describe('ResumoScreen — dashboard do resumo financeiro', () => {
     expect(screen.getByText('R$ 2.498,00')).toBeTruthy();
   });
 
+  it('recarga mantem os valores antigos até a nova resposta (sem esconder o dashboard)', async () => {
+    let liberarRecarga!: (valor: unknown) => void;
+    const recarga = new Promise(resolve => { liberarRecarga = resolve; });
+    let chamadas = 0;
+    comResumo(async () => {
+      chamadas += 1;
+      if (chamadas === 1) return resposta(resumoDoEspaco());
+      return recarga;
+    });
+    renderResumo();
+
+    await screen.findByText('R$ 1.200,00');
+
+    fireEvent.press(screen.getByLabelText('Atualizar'));
+    await waitFor(() => expect(chamadas).toBe(2));
+
+    // Durante a recarga o último resumo continua visível e o skeleton não volta.
+    expect(screen.getByText('R$ 1.200,00')).toBeTruthy();
+    expect(screen.queryByText('Carregando resumo…')).toBeNull();
+
+    await act(async () => {
+      liberarRecarga(resposta(resumoDoEspaco({ saldoTotalCentavos: 249800 })));
+    });
+    await screen.findByText('R$ 2.498,00');
+    expect(screen.queryByText('R$ 1.200,00')).toBeNull();
+  });
+
   it('os links abrem a aba Lancamentos existente, sem inventar filtro', async () => {
     comResumo(async () => resposta(resumoDoEspaco()));
     renderResumo();
 
-    await screen.findByText('Ver lançamentos do mês');
-    fireEvent.press(screen.getByLabelText('Ver lançamentos do mês na aba Lançamentos'));
+    await screen.findByText('Ver todos os lançamentos');
+    fireEvent.press(screen.getByLabelText('Ver todos os lançamentos na aba Lançamentos'));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/financas/lancamentos');
 
     fireEvent.press(screen.getByLabelText('Ver lançamentos da categoria Moradia'));

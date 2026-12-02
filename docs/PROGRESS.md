@@ -53,6 +53,7 @@ _Última atualização: 2026-12-01_
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T08-mobile (rodada 1): link do mês vira **"Ver todos os lançamentos"** (não aplica filtro); "Atualizar"/pull mantêm o **último resumo válido** na tela e o skeleton só aparece sem dados (geração descarta resposta antiga); provas de `R$ 300,00`/`R$ 120,00` e da ordem/valores de `despesasPorCategoria`; `lerResumo` endurece `nome`/`descricao`/`contaNome`/`categoriaNome` com a regra da borda (controles/invisíveis/bidi/`<`/`>`, 80/200 — D110) e exige `moeda` do item = envelope (D111); teto defensivo de 1.000 documentado (D112). Gate **46 suítes / 558 testes** | `docs/auto/DECISOES-F1.md` (D110–D113), spec `F1-T08` §8 |
 | 2026-12-01 | F1-T08-mobile: a aba **Resumo** deixa de ser placeholder e consome `GET /api/financas/resumo` sem query (`lerResumo` estrito, fora do contrato → erro com retry). Card com saldo das contas **ativas** e previsto do fim do mês; **arquivadas em bloco separado e fora do total** (RN-015/D243); receitas/despesas/resultado literais (negativo destacado, sem recálculo); despesas por categoria raiz na ordem do servidor com cor validada; próximas contas só exibidas com sinal do tipo. Links abrem a aba Lançamentos **sem filtro** (a tela não recebe params; pendência registrada). "Atualizar"/pull com geração descartando resposta antiga, 401 no `expire`, storage zero, `tabular-nums`/região viva/links com nome acessível. Testes de `financas.test.tsx` passam a esperar o dashboard e o seletor de módulo no lugar do botão do placeholder. Gate **46 suítes / 554 testes** | `docs/auto/DECISOES-F1.md` (D102–D109), spec `F1-T08` §8/§13, `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T07-mobile (rodada 1): comentário de `lerConsulta` alinhado (aceita `TRANSFERENCIA`/`AJUSTE` desde F1-T04/T07); `corpoDoAjuste()` valida e reduz o corpo antes do `fetch` (direção/valor/data/conta/`pagoEm`/textos e `versao` só no PUT, sem campo a mais); teste de exclusão prova a URL `/api/financas/ajustes/{id}` (sem `/lancamentos/`); edição de ajuste pago preserva e desmarcar “Já foi pago” envia `pagoEm: null`; RA8/SM8 passam a citar ajustes sem mudar decisão/severidade; 5 testes novos e gate **43 suítes / 527 testes** | `docs/auto/DECISOES-F1.md` (D98–D101), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T07-mobile: **ajuste de saldo** no app — `POST /financas/ajustes` (`Idempotency-Key`), `PUT`/`DELETE /ajustes/{id}` com `versao` (só no PUT) e `Location` não seguido; modo “Ajuste de saldo” no formulário (direção Entrada/Saída, valor/data/conta/descrição/observação, `pagoEm` opcional, sem categoria/moeda); lista com sinal da direção, “Sem categoria” e badge; filtro `tipo=AJUSTE`; ajuste **fora do lote** (sem checkbox, ignorado por “Selecionar todos” e pelo corpo); histórico com “Direção do ajuste”; 409/404 encerram edição e recarregam, 422/429/401 no padrão e storage zero; **falha fechada de `AJUSTE` removida** (`LancamentoNaoSuportadoError` apagado); gate **43 suítes / 522 testes** | `docs/auto/DECISOES-F1.md` (D89–D97), spec `F1-T07` §8/§14 |
@@ -269,7 +270,7 @@ _Última atualização: 2026-12-01_
   `npm run verify` full **verde** em 2026-12-01 — **46 suítes / 554 testes**, typecheck, lint e export
   Web/iOS/Android; commit local na `fase/F1`, sem push. Nenhum teste existente enfraquecido (os textos do
   placeholder e o botão "Voltar para Tarefas" viraram dashboard e seletor de módulo; a asserção do RC-06 virou "só
-  `/financas/resumo` é consultado").
+  `/financas/resumo` é consultado"). Rodada 1 de revisão/auditoria: **46 suítes / 558 testes** (4 novos; D110–D113).
 - F1-T08-mobile (RA8): a captura de tela/app switcher passa a expor **saldo das ativas, previsto do fim do mês,
   saldo das arquivadas, receitas/despesas/resultado do mês, despesas por categoria e as próximas contas**
   (valor/descrição/conta/categoria); risco segue **aceito** (média), sem dependência nova, revisão em F2/F1-T10.
@@ -403,7 +404,9 @@ _Última atualização: 2026-12-01_
   Testes novos em `tests/{resumo,resumo-dominio,financas-resumo-servico}.test.*` (27) e ajustes em
   `tests/financas.test.tsx` (mock do resumo; dashboard no lugar do texto do placeholder; seletor de módulo no lugar
   do botão "Voltar para Tarefas"; RC-06 vira "só `/financas/resumo`"). Gate `npm run verify` full verde em
-  2026-12-01: **46 suítes / 554 testes**; decisões D102–D109.
+  2026-12-01: **46 suítes / 554 testes**; decisões D102–D109. Rodada 1 de revisão/auditoria: **46 suítes / 558
+  testes** (link "Ver todos os lançamentos", recarga mantendo o dashboard, provas de campos/ordem, texto da borda e
+  moeda do item = envelope); decisões D110–D113.
 - F1-T08-mobile (revisão): conferir que nenhum valor é somado (fixture incoerente), o bloco das arquivadas continua
-  separado, `lerResumo` recusa o §8 fora do contrato (inclusive cor), o link de categoria não inventa filtro e o 401
-  chama `expire`; a aba Resumo é a única chamada financeira ao abrir.
+  separado, `lerResumo` recusa o §8 fora do contrato (inclusive cor, texto fora da borda e moeda divergente), o link
+  de categoria não inventa filtro e o 401 chama `expire`; a aba Resumo é a única chamada financeira ao abrir.

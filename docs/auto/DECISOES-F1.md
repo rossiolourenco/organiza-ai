@@ -1379,3 +1379,49 @@
   providers, backup do token e chave sem Web Crypto seguem com F1-T10-mobile/3.4/LGPD. A flag
   `app.modulos.financas.habilitado` continua desligada em produção até o fechamento da fase (F1-T09/T10).
 - **Motivo:** a entrega tem prova observável e o que não foi feito está explícito.
+
+## F1-T08-mobile — rodada 1 de revisão/auditoria (2026-12-01)
+
+### D110 — Texto do servidor no resumo passa pelo endurecimento da borda
+- **Contexto:** `lerResumo` só conferia o tipo de `nome`/`descricao`/`contaNome`/`categoriaNome`; um texto vindo
+  de resposta corrompida poderia trazer controle/invisível/bidi ou `<`/`>` para a tela (spoofing/HTML), ainda que
+  o React Native não interprete HTML.
+- **Escolha:** os quatro campos passam pela regra já usada nas contas/categorias/lançamentos: `nome` de
+  categoria/conta com `nomeTextoValido(…, 80)` (não vazio, até 80, conteúdo real, sem C0/C1, invisíveis/bidi ou
+  `<`/`>`) e `descricao` com `descricaoLancamentoValida` (mesma defesa, limite 200). Nomes opcionais continuam
+  aceitando `null`/omitido; um texto inválido recusa a **resposta inteira** (erro com retry, política do D103).
+- **Motivo:** a autoridade continua sendo o servidor, mas o cliente não renderiza um texto fora da regra da borda —
+  é o mesmo endurecimento das outras telas (D19/D24 da F1-T02), agora aplicado ao resumo. Testes com `U+202E`,
+  controle, `<b>` e acima de 80/200.
+
+### D111 — `moeda` do item de `proximasContas` precisa ser a do envelope
+- **Contexto:** o §8.2 diz que há uma moeda por espaço e que o item repete a moeda; o validador aceitava qualquer
+  ISO de 2 casas e a tela formataria um item em outra moeda no meio do resumo.
+- **Opções:** (a) aceitar e formatar cada item com a própria moeda; (b) exigir `item.moeda === resumo.moeda` e
+  recusar a resposta inteira; (c) formatar sempre com a moeda do envelope.
+- **Escolha:** (b). `proximaContaValida(item, moeda)` exige igualdade com a moeda já validada do envelope; um item
+  em `USD` num envelope `BRL` é resposta fora do contrato (erro com retry). Nenhuma reescrita/conversão no cliente.
+- **Motivo:** preserva a RN-005/F4-T03 (uma moeda por espaço) e evita misturar moedas silenciosamente; (a) esconderia
+  um dado incoerente e (c) exibiria o valor errado sem avisar. Teste com `USD` no envelope `BRL`.
+
+### D112 — Teto de 1.000 de `despesasPorCategoria` é defensivo e fica fora do §8
+- **Contexto:** o contrato não impõe teto à lista de categorias; o web usa 1.000 como limite defensivo (D262) para
+  uma resposta truncada não virar tela infinita.
+- **Escolha:** o app mantém `MAX_DESPESAS_POR_CATEGORIA = 1000` como teto **fora do §8**, documentado no serviço e
+  provado no teste (1.000 aceito, 1.001 recusado); `MAX_PROXIMAS_CONTAS = 10` continua sendo o teto do contrato
+  (RF-060.8).
+- **Motivo:** espelha o web e protege a renderização sem inventar requisito novo; o volume real (categorias raiz do
+  espaço) é muito menor.
+
+### D113 — Rodada 1: rótulo do link, recarga com dashboard visível e provas
+- **Escolha:** o link do mês passa a **"Ver todos os lançamentos"** (nome acessível "Ver todos os lançamentos na aba
+  Lançamentos"), porque a navegação não aplica filtro (D105); "Atualizar"/pull mantêm o **último resumo válido** na
+  tela (`exibido = dados`) e o skeleton só aparece sem dados, com a geração descartando a resposta antiga e o erro
+  limpando os valores. Provas novas: `R$ 300,00` (receitas) e `R$ 120,00` (despesas) na fixture, ordem e valores de
+  `despesasPorCategoria` (`Moradia R$ 100,00` antes de `Alimentação R$ 50,00`, sem `sort`), recarga mantendo os
+  valores antigos até a resposta e as respostas inválidas de texto/moeda.
+- **Evidência:** `npm run verify` **full verde** em 2026-12-01 — **46 suítes / 558 testes** (554 da entrega + 4
+  novos: 2 de serviço e 2 da tela), typecheck, lint e export Web/iOS/Android; nenhum teste enfraquecido, sem
+  dependência nova e sem arquivo do web editado.
+- **Motivo:** o rótulo deixa de prometer filtro; o dashboard não some numa recarga; os campos/ordem têm prova
+  explícita e o endurecimento de texto/moeda é observável.

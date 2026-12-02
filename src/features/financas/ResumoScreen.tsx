@@ -138,8 +138,12 @@ export default function ResumoScreen() {
 
   if (!session) return null;
 
-  /** Números só aparecem quando a última leitura terminou: um período novo nunca mistura com o anterior. */
-  const exibido = !carregando ? dados : null;
+  /**
+   * O último resumo válido continua na tela durante "Atualizar"/pull; só não há dashboard antes da primeira
+   * resposta ou depois de um erro. A geração descarta a resposta antiga/fora de ordem e o erro limpa os
+   * valores, então não há período misturado na tela.
+   */
+  const exibido = dados;
   const hoje = exibido ? formatarDataApi(exibido.hoje) ?? '—' : '—';
   const corDoResultado = exibido && exibido.resultadoMesCentavos < 0 ? colors.danger : undefined;
 
@@ -151,7 +155,7 @@ export default function ResumoScreen() {
       style={{ minHeight: tokens.touch }}
       onPress={() => { void carregar(); }} />}>
     <ErrorState message={erro} retry={() => { void carregar(); }} />
-    {carregando ? <LoadingSkeleton rows={4} label="Carregando resumo" /> : null}
+    {carregando && !dados ? <LoadingSkeleton rows={4} label="Carregando resumo" /> : null}
 
     {exibido ? <View accessibilityLiveRegion="polite" style={{ gap: tokens.space.md }}>
       <PremiumCard style={{ gap: tokens.space.sm }}>
@@ -183,8 +187,8 @@ export default function ResumoScreen() {
         <Label muted size="micro">
           Receitas e despesas incluem pagas e pendentes do mês; transferências e ajustes ficam fora.
         </Label>
-        <LinkAcao label="Ver lançamentos do mês"
-          accessibilityLabel="Ver lançamentos do mês na aba Lançamentos"
+        <LinkAcao label="Ver todos os lançamentos"
+          accessibilityLabel="Ver todos os lançamentos na aba Lançamentos"
           onPress={() => router.push('/financas/lancamentos')} />
       </PremiumCard>
 

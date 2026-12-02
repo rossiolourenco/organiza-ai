@@ -1,6 +1,6 @@
 import { request } from './api';
 import { dataApiValida } from '../domain/financas/data';
-import { tipoContaValido } from '../domain/financas/contas';
+import { nomeTextoValido, tipoContaValido } from '../domain/financas/contas';
 import {
   categoriaPaiIdValido, corCategoriaValida, iconeCategoriaValido, naturezaCategoriaValida,
 } from '../domain/financas/categorias';
@@ -1004,8 +1004,14 @@ const RESUMO = '/financas/resumo';
 /** Teto do contrato para `proximasContas` (RF-060.8): a lista nunca passa de 10 itens. */
 export const MAX_PROXIMAS_CONTAS = 10;
 
-/** Teto defensivo de `despesasPorCategoria` (uma linha por categoria raiz; o web usa o mesmo limite). */
+/**
+ * Teto defensivo de `despesasPorCategoria` (uma linha por categoria raiz; fora do §8, espelha o web/D262
+ * e é mantido por volume — D112).
+ */
 export const MAX_DESPESAS_POR_CATEGORIA = 1000;
+
+/** Limite de nome de categoria/conta vindo do servidor (mesma regra da borda: contas 80/categorias 80). */
+const NOME_RESUMO_MAXIMO = 80;
 
 /** `true` para centavos inteiros no intervalo seguro de `number` e **não negativos** (somas do mês). */
 function centavosNaoNegativos(valor: unknown): valor is number {
@@ -1017,13 +1023,15 @@ function centavosNaoNegativos(valor: unknown): valor is number {
  *
  * `categoriaId` é a chave da linha e é positivo; `centavos` é a soma da raiz + filhas no mês (nunca
  * negativa); `cor` é `#RRGGBB` ou nula — um valor fora disso é resposta fora do contrato, como nas
- * categorias (F1-T02) e nos saldos (F1-T05), para a tela não renderizar uma cor crua.
+ * categorias (F1-T02) e nos saldos (F1-T05), para a tela não renderizar uma cor crua. O `nome` passa pela
+ * mesma defesa de texto da borda (controles/invisíveis/bidi/`<`/`>`, até 80) — o servidor continua sendo
+ * a autoridade do conteúdo (D110).
  */
 function despesaPorCategoriaValida(item: unknown): item is DespesaPorCategoria {
   if (typeof item !== 'object' || item === null) return false;
   const despesa = item as Partial<DespesaPorCategoria>;
   return idPositivo(despesa.categoriaId)
-    && typeof despesa.nome === 'string'
+    && nomeTextoValido(despesa.nome, NOME_RESUMO_MAXIMO)
     && (despesa.cor === null || despesa.cor === undefined
       || (typeof despesa.cor === 'string' && corCategoriaValida(despesa.cor)))
     && centavosNaoNegativos(despesa.centavos);
@@ -1033,24 +1041,27 @@ function despesaPorCategoriaValida(item: unknown): item is DespesaPorCategoria {
  * Confere uma próxima conta pendente (RF-060.8).
  *
  * Só receita/despesa (transferência e ajuste ficam fora do contrato), `valorCentavos` positivo até o
- * teto, `moeda` ISO de 2 casas, `data` civil e `contaId`/`categoriaId` positivos quando presentes. Os
- * nomes e ids opcionais aceitam `null` explícito **ou** chave ausente (`§8.2`/D262 do web) — a tela cai
- * no fallback e nunca monta filtro com valor vazio.
+ * teto, `data` civil e `contaId`/`categoriaId` positivos quando presentes. A `moeda` do item precisa ser a
+ * **do envelope** (o §8.2 diz que todos os valores são da mesma moeda; divergente é resposta fora do
+ * contrato — D111). `descricao`/`contaNome`/`categoriaNome` usam a defesa de texto da borda (200/80/80,
+ * sem controles/invisíveis/bidi/`<`/`>`) e os nomes opcionais aceitam `null` explícito **ou** chave ausente
+ * (`§8.2`/D262 do web) — a tela cai no fallback e nunca monta rótulo vazio (D110).
  */
-function proximaContaValida(item: unknown): item is ProximaConta {
+function proximaContaValida(item: unknown, moeda: string): item is ProximaConta {
   if (typeof item !== 'object' || item === null) return false;
   const conta = item as Partial<ProximaConta>;
   return idPositivo(conta.id)
     && (conta.tipo === 'RECEITA' || conta.tipo === 'DESPESA')
-    && typeof conta.descricao === 'string'
+    && descricaoLancamentoValida(conta.descricao)
     && valorLancamentoValido(conta.valorCentavos)
-    && moedaValida(conta.moeda)
+    && moedaValida(conta.moeda) && conta.moeda === moeda
     && dataApiValida(conta.data)
     && (conta.contaId === null || conta.contaId === undefined || idPositivo(conta.contaId))
-    && (conta.contaNome === null || conta.contaNome === undefined || typeof conta.contaNome === 'string')
+    && (conta.contaNome === null || conta.contaNome === undefined
+      || nomeTextoValido(conta.contaNome, NOME_RESUMO_MAXIMO))
     && (conta.categoriaId === null || conta.categoriaId === undefined || idPositivo(conta.categoriaId))
     && (conta.categoriaNome === null || conta.categoriaNome === undefined
-      || typeof conta.categoriaNome === 'string');
+      || nomeTextoValido(conta.categoriaNome, NOME_RESUMO_MAXIMO));
 }
 
 /** Normaliza os opcionais da próxima conta para `null` (o tipo do app não tem `undefined`). */
@@ -1075,9 +1086,10 @@ function normalizarProximaConta(item: ProximaConta): ProximaConta {
  *
  * Valida o envelope (`hoje`/`mesInicio`/`mesFim` de calendário, `moeda` ISO de 2 casas, os seis `*Centavos`
  * como inteiros seguros — negativos aceitos no saldo/previsto/resultado e recusados nas somas do mês e nas
- * categorias —, as duas listas e os tetos de 10/1.000) e cada item. Qualquer desvio vira o erro genérico com
- * "Tentar novamente" na tela, em vez de exibir meia página com valor inventado. Nenhum número é somado,
- * subtraído ou recalculado aqui: `resultadoMesCentavos` e todos os centavos são lidos **do corpo**.
+ * categorias —, as duas listas e os tetos de 10/1.000) e cada item, inclusive o texto (borda, D110) e a
+ * moeda do item alinhada à do envelope (D111). Qualquer desvio vira o erro genérico com "Tentar novamente"
+ * na tela, em vez de exibir meia página com valor inventado. Nenhum número é somado, subtraído ou
+ * recalculado aqui: `resultadoMesCentavos` e todos os centavos são lidos **do corpo**.
  */
 export function lerResumo(body: unknown): ResumoFinanceiro {
   if (typeof body !== 'object' || body === null) {
@@ -1088,8 +1100,6 @@ export function lerResumo(body: unknown): ResumoFinanceiro {
   const mesInicio = resumo.mesInicio;
   const mesFim = resumo.mesFim;
   const moeda = resumo.moeda;
-  const despesas = resumo.despesasPorCategoria;
-  const proximas = resumo.proximasContas;
   if (typeof hoje !== 'string' || !dataApiValida(hoje)
     || typeof mesInicio !== 'string' || !dataApiValida(mesInicio)
     || typeof mesFim !== 'string' || !dataApiValida(mesFim)
@@ -1099,11 +1109,15 @@ export function lerResumo(body: unknown): ResumoFinanceiro {
     || !centavosSeguros(resumo.saldoPrevistoFimMesCentavos)
     || !centavosNaoNegativos(resumo.receitasMesCentavos)
     || !centavosNaoNegativos(resumo.despesasMesCentavos)
-    || !centavosSeguros(resumo.resultadoMesCentavos)
-    || !Array.isArray(despesas) || despesas.length > MAX_DESPESAS_POR_CATEGORIA
+    || !centavosSeguros(resumo.resultadoMesCentavos)) {
+    throw new Error('Resposta inesperada do servidor.');
+  }
+  const despesas = resumo.despesasPorCategoria;
+  const proximas = resumo.proximasContas;
+  if (!Array.isArray(despesas) || despesas.length > MAX_DESPESAS_POR_CATEGORIA
     || !despesas.every(despesaPorCategoriaValida)
     || !Array.isArray(proximas) || proximas.length > MAX_PROXIMAS_CONTAS
-    || !proximas.every(proximaContaValida)) {
+    || !proximas.every(item => proximaContaValida(item, moeda))) {
     throw new Error('Resposta inesperada do servidor.');
   }
   return {
