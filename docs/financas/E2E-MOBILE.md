@@ -54,7 +54,7 @@ usuário digitar outro servidor/IP.
    interno).
 3. Sem o proxy, conferir no console do proxy (quando o certificado do proxy é confiado apenas para o ensaio) que
    todas as chamadas vão para a origem HTTPS oficial, com `Authorization: Bearer` e sem `espacoId`/`usuarioId` na
-   URL financeira.
+   URL financeira. **Na evidência, registre só método/rota/host — nunca copie o valor do token/Bearer.**
 4. No build iOS, inspecionar o `Info.plist` gerado (`NSAppTransportSecurity`): não pode haver
    `NSAllowsArbitraryLoads=true` nem exceção para domínio/IP. No Android, conferir o
    `network_security_config`/manifest: sem `usesCleartextTraffic=true`.
