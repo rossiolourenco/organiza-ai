@@ -1,4 +1,6 @@
-import { dataApiValida, formatarDataApi, lerDataApi, mascararData } from '../src/domain/financas/data';
+import {
+  dataApiValida, formatarDataApi, formatarDataHoraApi, lerDataApi, mascararData,
+} from '../src/domain/financas/data';
 
 describe('dataApiValida', () => {
   it('aceita datas existentes, inclusive 29 de fevereiro bissexto', () => {
@@ -68,6 +70,26 @@ describe('lerDataApi', () => {
     for (const data of datas) {
       expect(lerDataApi(formatarDataApi(data))).toBe(data);
     }
+  });
+});
+
+describe('formatarDataHoraApi', () => {
+  it('formata um instante ISO no fuso do aparelho com data e hora', () => {
+    const instante = new Date(2026, 10, 30, 14, 5).toISOString();
+    const formatado = formatarDataHoraApi(instante);
+
+    expect(formatado).not.toBeNull();
+    expect(formatado).toContain('30/11/2026');
+    expect(formatado).toContain('14:05');
+  });
+
+  it('devolve null para vazio, não-string e instante inválido', () => {
+    expect(formatarDataHoraApi('')).toBeNull();
+    expect(formatarDataHoraApi('   ')).toBeNull();
+    expect(formatarDataHoraApi('2026-11-30')).toBeNull();
+    expect(formatarDataHoraApi('não é data')).toBeNull();
+    expect(formatarDataHoraApi(null)).toBeNull();
+    expect(formatarDataHoraApi(undefined)).toBeNull();
   });
 });
 

@@ -169,12 +169,18 @@ export function IconButton({ icon, label, onPress, tone = 'neutral', disabled = 
   </Pressable>;
 }
 
-export function FilterChip({ title, selected, onPress, icon }: {
-  title: string; selected: boolean; onPress: () => void; icon?: Icon;
+export function FilterChip({ title, selected, onPress, icon, accessibilityLabel, role = 'button',
+  minHeight = 38 }: {
+  title: string; selected: boolean; onPress: () => void; icon?: Icon; accessibilityLabel?: string;
+  /** Semântica do controle: `radio` para grupos de escolha única (mesmo padrão do formulário). */
+  role?: 'button' | 'radio';
+  /** Alvo de toque; o padrão 38 é o das telas antigas — Finanças usa `tokens.touch` (48) nos novos grupos. */
+  minHeight?: number;
 }) {
   const { colors } = useTheme();
-  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ selected }} onPress={onPress}
-    style={({ pressed }) => [styles.chip, { borderColor: selected ? colors.primary : colors.border,
+  return <Pressable accessibilityRole={role} accessibilityLabel={accessibilityLabel ?? title}
+    accessibilityState={{ selected }} onPress={onPress}
+    style={({ pressed }) => [styles.chip, { minHeight, borderColor: selected ? colors.primary : colors.border,
       backgroundColor: selected ? colors.primarySoft : colors.surface, opacity: pressed ? 0.8 : 1 }]}>
     {icon ? <Feather name={icon} size={14} color={selected ? colors.primary : colors.muted} /> : null}
     <Text style={{ color: selected ? colors.primary : colors.muted, fontWeight: tokens.weight.semibold, fontSize: 13 }}>{title}</Text>
@@ -247,16 +253,18 @@ export function FloatingActionButton({ icon = 'plus', label, onPress, bottom = 2
 
 /* --------------------------------- inputs --------------------------------- */
 
-export function Input({ label, hint, error, rightAccessory, ...props }: TextInputProps & {
-  label: string; hint?: string; error?: string | null; rightAccessory?: React.ReactNode;
+export function Input({ label, hint, error, invalid = false, rightAccessory, inputRef, ...props }: TextInputProps & {
+  label: string; hint?: string; error?: string | null; invalid?: boolean; rightAccessory?: React.ReactNode;
+  /** Ref do `TextInput` interno para foco programático (aditiva; as telas existentes não a usam). */
+  inputRef?: React.Ref<TextInput>;
 }) {
   const { colors } = useTheme();
   return <View style={{ gap: 6 }}>
     <Label size="caption" weight="semibold" style={{ color: colors.muted }}>{label}</Label>
     <View style={[styles.input, { backgroundColor: colors.surfaceSecondary, flexDirection: 'row',
-      alignItems: 'center', borderColor: error ? colors.danger : colors.border, paddingHorizontal: 0 },
+      alignItems: 'center', borderColor: error || invalid ? colors.danger : colors.border, paddingHorizontal: 0 },
       props.multiline && { minHeight: 96, alignItems: 'flex-start' }]}>
-      <TextInput accessibilityLabel={label} placeholderTextColor={colors.muted}
+      <TextInput ref={inputRef} accessibilityLabel={label} placeholderTextColor={colors.muted}
         {...props} style={[{ flex: 1, color: colors.text, fontSize: tokens.font.body,
           paddingHorizontal: 14, paddingVertical: 12 },
           props.multiline && { minHeight: 96, textAlignVertical: 'top' }, props.style]} />
@@ -422,26 +430,28 @@ export function AppBottomSheet({ visible, title, children, onClose, subtitle }: 
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-    <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Fechar painel" onPress={onClose} style={{ flex: 1 }} />
-      <SafeAreaView edges={['bottom']} style={{ backgroundColor: colors.surface,
-        borderTopLeftRadius: tokens.radius.xl, borderTopRightRadius: tokens.radius.xl, maxHeight: '92%' }}>
-        <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border,
-          alignSelf: 'center', marginTop: 10 }} />
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between',
-          paddingHorizontal: tokens.space.lg, paddingTop: tokens.space.md, gap: tokens.space.md }}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Label size="subtitle" weight="bold">{title}</Label>
-            {subtitle ? <Label muted size="caption">{subtitle}</Label> : null}
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Fechar painel" onPress={onClose} style={{ flex: 1 }} />
+        <SafeAreaView edges={['bottom']} style={{ backgroundColor: colors.surface,
+          borderTopLeftRadius: tokens.radius.xl, borderTopRightRadius: tokens.radius.xl, maxHeight: '92%' }}>
+          <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border,
+            alignSelf: 'center', marginTop: 10 }} />
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between',
+            paddingHorizontal: tokens.space.lg, paddingTop: tokens.space.md, gap: tokens.space.md }}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Label size="subtitle" weight="bold">{title}</Label>
+              {subtitle ? <Label muted size="caption">{subtitle}</Label> : null}
+            </View>
+            <IconButton icon="x" label="Fechar" onPress={onClose} />
           </View>
-          <IconButton icon="x" label="Fechar" onPress={onClose} />
-        </View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: tokens.space.lg,
-          paddingBottom: tokens.space.xl + insets.bottom * 0, gap: tokens.space.md }}>
-          {children}
-        </ScrollView>
-      </SafeAreaView>
-    </View>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: tokens.space.lg,
+            paddingBottom: tokens.space.xl + insets.bottom * 0, gap: tokens.space.md }}>
+            {children}
+          </ScrollView>
+        </SafeAreaView>
+      </View>
+    </KeyboardAvoidingView>
   </Modal>;
 }
 export const Sheet = AppBottomSheet;

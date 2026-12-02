@@ -17,6 +17,12 @@ interface CampoDataProps {
   accessibilityHint?: string;
   /** Chamado no `blur` e no `Enter`, para o formulário marcar o toque. */
   onBlur?: () => void;
+  /**
+   * Notifica o pai quando o texto atual está **incompleto ou inválido** (ex.: `15/11` sem ano), inclusive antes do
+   * `blur`. Prop aditiva: telas que não passam o callback mantêm o comportamento anterior. O filtro usa isso para
+   * bloquear o "Aplicar" sem transformar uma data parcial em "sem período".
+   */
+  onValidade?: (invalida: boolean) => void;
   testID?: string;
 }
 
@@ -35,7 +41,7 @@ function exibirValor(value: string | null): { texto: string; erro: string | null
  */
 export function CampoData({
   value, onChange, label = 'Data', erro = null, invalido = false,
-  desabilitado = false, accessibilityHint, onBlur, testID,
+  desabilitado = false, accessibilityHint, onBlur, onValidade, testID,
 }: CampoDataProps) {
   const { colors } = useTheme();
   const inicial = exibirValor(value);
@@ -51,6 +57,11 @@ export function CampoData({
     setTexto(proximo);
     setErroInterno(proximoErro);
   }, [value]);
+
+  useEffect(() => {
+    // Texto vazio não é inválido (campo opcional); qualquer texto que não fecha uma data completa é.
+    onValidade?.(texto !== '' && lerDataApi(texto) === null);
+  }, [texto, onValidade]);
 
   const mensagemErro = erro || erroInterno;
   const mostrarErro = !!mensagemErro;

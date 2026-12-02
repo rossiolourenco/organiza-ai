@@ -22,7 +22,7 @@ const MENSAGENS_POR_CODIGO = new Map<string, string>([
   ['CONFLITO', 'Este registro foi alterado por outra pessoa. Recarregue e tente novamente.'],
   [
     'CHAVE_IDEMPOTENCIA_REUTILIZADA',
-    'Esta ação já foi enviada com outros dados. Recarregue a página e tente novamente.',
+    'Esta ação já foi enviada com outros dados. Recarregue a lista e tente novamente.',
   ],
   ['NAO_AUTENTICADO', 'Sua sessão expirou. Entre novamente para continuar.'],
 ]);
@@ -55,6 +55,30 @@ export function traduzirErroApi(erro: ProblemaHttp): ErroDeFormulario {
   }
 
   return { mensagem: mensagemPorStatus(status), campos };
+}
+
+export interface ErroDeTransporte {
+  status?: number;
+  message?: string;
+  code?: string;
+  campos?: Record<string, string>;
+}
+
+/**
+ * Adapta o erro já sanitizado do transporte (`ApiError`: status/message/code/campos) para o formato que
+ * `traduzirErroApi` entende, sem reler `detail` nem o corpo cru.
+ *
+ * O `ApiError` do app guarda `campos` (de `errors[]`) e a `message` já higienizada/limitada; reconstruir
+ * o `errors[]` aqui mantém uma única tradução de mensagens (código conhecido, status e fallback) para
+ * telas que usam `request` diretamente.
+ */
+export function traduzirErroDeTransporte(erro: ErroDeTransporte | null | undefined): ErroDeFormulario {
+  const campos = erro?.campos && typeof erro.campos === 'object' ? erro.campos : {};
+  const errors = Object.keys(campos).map(campo => ({ campo, mensagem: campos[campo] }));
+  return traduzirErroApi({
+    status: erro?.status,
+    corpo: { message: erro?.message, code: erro?.code, errors },
+  });
 }
 
 function criarCampos(): Record<string, string> {

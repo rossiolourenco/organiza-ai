@@ -42,5 +42,9 @@ export default function FinancasLayout() {
         tabBarAccessibilityLabel: screen.accessibilityLabel ?? `${screen.title} — aba`,
         tabBarIcon: ({ color, focused }) => <Feather accessible={false} name={screen.icon} color={color}
           size={focused ? 23 : 21} /> }} />)}
+    {/* Rota de Contas existe e é alcançada pelo Planejar, mas não entra na barra (ADR-0003: 5 abas fixas). */}
+    <Tabs.Screen name="contas" options={{ href: null }} />
+    {/* Categorias segue a mesma regra: rota oculta, sem sexta aba. */}
+    <Tabs.Screen name="categorias" options={{ href: null }} />
   </Tabs>;
 }

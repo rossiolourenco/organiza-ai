@@ -3,6 +3,7 @@ import { Session } from '../types/models';
 import { sessionStorage } from '../services/sessionStorage';
 import { request } from '../services/api';
 import { API_ORIGIN } from '../services/config';
+import { limparMemoriaLancamentoRapido } from '../domain/financas/lancamento-rapido';
 
 interface Auth {
   session: Session | null; ready: boolean; error: string | null;
@@ -37,6 +38,7 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
 
   const expire = useCallback((token: string) => {
     if (current.current?.token !== token) return;
+    limparMemoriaLancamentoRapido();
     current.current = null; setSession(null); setError('Sua sessão expirou. Entre novamente.');
     void sessionStorage.write(null).catch(() => setError('Falha ao limpar a sessão local. Tente sair novamente.'));
   }, []);
@@ -51,6 +53,7 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
 
   /** Limpa a sessão local sem chamar o servidor (usado após troca de senha). */
   const clear = async () => {
+    limparMemoriaLancamentoRapido();
     await sessionStorage.write(null);
     current.current = null; setSession(null); setError(null);
   };

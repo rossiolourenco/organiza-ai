@@ -1,7 +1,6 @@
 import React from 'react';
-import { FinancasPlaceholder } from '../../../src/features/financas/FinancasPlaceholder';
+import LancamentosScreen from '../../../src/features/financas/LancamentosScreen';
 
 export default function Lancamentos() {
-  return <FinancasPlaceholder title="Lançamentos"
-    detail="A lista de lançamentos chega a partir da Fase 1. Nenhum dado financeiro é exibido ainda." />;
+  return <LancamentosScreen />;
 }

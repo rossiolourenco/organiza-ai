@@ -36,7 +36,7 @@ describe('traduzirErroApi', () => {
     );
 
     expect(resposta.mensagem).toBe(
-      'Esta ação já foi enviada com outros dados. Recarregue a página e tente novamente.',
+      'Esta ação já foi enviada com outros dados. Recarregue a lista e tente novamente.',
     );
     expect(resposta.campos['valorCentavos']).toBe('Valor inválido');
   });
