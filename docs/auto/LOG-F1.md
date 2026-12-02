@@ -125,6 +125,37 @@
 - **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T05 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
   `organiza-ai-web`).
 
+## F1-T06-mobile — consulta, filtros, lote e histórico ✅ (2026-12-01)
+
+- **Risco:** sim (consulta com busca, ações em lote que alteram/excluem lançamentos e leitura de histórico).
+- **Spec:** `../organiza-ai-web/docs/specs/F1-T06-lista-de-lancamentos.md` (Aprovada; §8 contrato — §8.2 consulta
+  keyset, §8.3 histórico, §8.4 lote atômico, §8.5 erros; §9 mobile). ADR-0003.
+- **Commits:** `db7c225` (entrega) e `b4fab89` (correções da rodada 1).
+- **Entregue:** `LancamentosScreen` migrada para `/consulta` (limite 50, cursor opaco) em **`FlatList` virtualizada**
+  (fecha a dívida da F1-T03), com pull-to-refresh e "Carregar mais" sem duplicar; `FiltrosLancamentosSheet`
+  (período/conta/categoria/status/tipo/texto só em memória), `CategoriaLoteSheet` e `HistoricoLancamentoScreen`
+  (tela própria, sem rota/deep link). Serviço em `src/services/financas.ts`
+  (`consultarLancamentos`/`historicoLancamento`/`acoesEmLote`) e domínio em
+  `src/domain/financas/{consulta-lancamentos,historico-lancamentos,lote-lancamentos}.ts`.
+- **Regras respeitadas:** lote sem `Idempotency-Key` (a `versao` por item protege), transferência fora do lote, teto
+  100, `MUDAR_CATEGORIA` só com natureza única; nenhum cálculo financeiro; histórico **sem IP/UA**; texto de busca só
+  em memória; nada em `AsyncStorage`/`SecureStore`; 401 no `expire` em consulta/histórico/lote.
+- **Revisão:** `reviewer` **aprovado com ressalvas** (2 médios) e `security-auditor` **sem achado
+  bloqueante/alto** (2 baixos de prova). Corrigidos: saída sempre disponível no 404 de filtro (descarta
+  conta/categoria, recarrega uma vez e avisa), aviso correto do par de transferência cortado pela página ("carregue
+  mais", sem sugerir suporte), data parcial bloqueando "Aplicar filtros", asserção do `disabled`, alvos ≥44 px nos
+  sheets/barra, `KeyboardAvoidingView` no sheet, back do Android no histórico e testes de 401 no "Carregar mais" e de
+  retentativa do lote após erro de rede.
+- **Gate:** `npm run verify` full **verde** (executor e orquestrador em `b4fab89`) — **40 suítes / 488 testes**,
+  typecheck, lint e export Web/iOS/Android.
+- **Limitações/pendências:** `AJUSTE` continua falhando fechado até a `F1-T07-mobile` (flag `false`); resolver a perna
+  de transferência cortada pela página exigiria rota/filtro novo (pendência registrada); rota legada/teto de 1.000 e
+  `?texto=` no access log (R21) ficam com a F1-T10/infraestrutura; validação visual/leitor de tela/teclado e
+  virtualização em aparelho físico com o dono; 401 dos providers, cache HTTP e backup do token com F1-T10/3.4/LGPD.
+  Sem dependência nova, sem migration e nenhum arquivo de Tarefas/shell alterado.
+- **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T06 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
+  `organiza-ai-web`).
+
 ## F1-T03-mobile — lançamentos (receita/despesa, pago/pendente) ✅ (2026-12-01)
 
 - **Risco:** sim (primeira tela com **valor de lançamento**, escrita financeira, `Idempotency-Key`, `versao` e
