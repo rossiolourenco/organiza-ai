@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Button, ErrorState, Input, Label, PremiumCard, Row, ToggleRow } from '../../components/ui';
 import { dataApiValida, dataHojeApi, formatarDataApi } from '../../domain/financas/data';
 import { normalizarMoeda } from '../../domain/financas/dinheiro';
@@ -20,6 +20,8 @@ import {
 import { tokens, useTheme } from '../../theme/ThemeProvider';
 import { CampoData } from './CampoData';
 import { CampoDinheiro } from './CampoDinheiro';
+import { ErroDoCampo } from './ErroDoCampo';
+import { OpcaoCampo } from './OpcaoCampo';
 
 /** Modo do formulário: os dois tipos comuns, a transferência (F1-T04) e o ajuste de saldo (F1-T07). */
 type ModoFormulario = TipoLancamentoComum | 'TRANSFERENCIA' | 'AJUSTE';
@@ -46,33 +48,6 @@ interface LancamentoFormularioProps {
   onCancelar: () => void;
   /** Chamado quando o usuário edita algo: limpa a mensagem/erros do servidor. */
   onEditar: () => void;
-}
-
-/** Botão de opção (tipo/conta/categoria) com alvo de toque de 44 px e estado de seleção acessível. */
-function Opcao({ rotulo, acessibilidade, selecionado, desabilitado = false, onPress }: {
-  rotulo: string; acessibilidade: string; selecionado: boolean; desabilitado?: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  return <Pressable accessibilityRole="radio" accessibilityLabel={acessibilidade}
-    accessibilityState={{ selected: selecionado, disabled: desabilitado }} disabled={desabilitado}
-    onPress={onPress}
-    style={({ pressed }) => [{ minHeight: 44, paddingHorizontal: 14, paddingVertical: 8,
-      borderRadius: tokens.radius.sm, borderWidth: 1, alignItems: 'center', justifyContent: 'center',
-      borderColor: selecionado ? colors.primary : colors.border,
-      backgroundColor: selecionado ? colors.primarySoft : colors.surface,
-      opacity: desabilitado ? 0.5 : pressed ? 0.8 : 1 }]}>
-    <Text style={{ color: selecionado ? colors.primary : colors.text, fontSize: tokens.font.caption,
-      fontWeight: selecionado ? tokens.weight.bold : tokens.weight.medium }}>{rotulo}</Text>
-  </Pressable>;
-}
-
-/** Erro de campo anunciado (o `Input` compartilhado não tem `role="alert"` no texto). */
-function ErroDoCampo({ texto }: { texto: string | null }) {
-  const { colors } = useTheme();
-  if (!texto) return null;
-  return <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
-    style={{ color: colors.danger, fontSize: tokens.font.caption }}>{texto}</Text>;
 }
 
 /** Opções do seletor de tipo: criação oferece transferência/ajuste; edição fica no tipo do registro (D136). */
@@ -356,7 +331,7 @@ export function LancamentoFormulario({
     <View accessibilityRole="radiogroup" accessibilityLabel="Tipo do lançamento" style={{ gap: 6 }}>
       <Label size="caption" weight="semibold" muted>Tipo</Label>
       <Row>
-        {tipos.map(valorTipo => <Opcao key={valorTipo}
+        {tipos.map(valorTipo => <OpcaoCampo key={valorTipo}
           rotulo={ROTULOS_TIPO_LANCAMENTO[valorTipo]}
           acessibilidade={`Tipo ${ROTULOS_TIPO_LANCAMENTO[valorTipo]}`} selecionado={modo === valorTipo}
           desabilitado={camposBloqueados || tiposTravados}
@@ -369,7 +344,7 @@ export function LancamentoFormulario({
       style={{ gap: 6 }}>
       <Label size="caption" weight="semibold" muted>Direção</Label>
       <Row>
-        {DIRECOES_AJUSTE.map(valorDirecao => <Opcao key={valorDirecao}
+        {DIRECOES_AJUSTE.map(valorDirecao => <OpcaoCampo key={valorDirecao}
           rotulo={valorDirecao === 'POSITIVO' ? 'Entrada (soma ao saldo)' : 'Saída (subtrai do saldo)'}
           acessibilidade={`Direção ${rotuloDaDirecaoAjuste(valorDirecao)}`}
           selecionado={direcao === valorDirecao} desabilitado={camposBloqueados}
@@ -423,7 +398,7 @@ export function LancamentoFormulario({
       <View accessibilityRole="radiogroup" accessibilityLabel="Conta de origem" style={{ gap: 6 }}>
         <Label size="caption" weight="semibold" muted>Conta de origem</Label>
         <Row>
-          {contasDaTransferencia.map(conta => <Opcao key={conta.id}
+          {contasDaTransferencia.map(conta => <OpcaoCampo key={conta.id}
             rotulo={`${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
             acessibilidade={`Origem ${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
             selecionado={origemId === conta.id} desabilitado={camposBloqueados}
@@ -439,7 +414,7 @@ export function LancamentoFormulario({
       <View accessibilityRole="radiogroup" accessibilityLabel="Conta de destino" style={{ gap: 6 }}>
         <Label size="caption" weight="semibold" muted>Conta de destino</Label>
         <Row>
-          {contasDestinoDisponiveis.map(conta => <Opcao key={conta.id}
+          {contasDestinoDisponiveis.map(conta => <OpcaoCampo key={conta.id}
             rotulo={`${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
             acessibilidade={`Destino ${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
             selecionado={destinoId === conta.id} desabilitado={camposBloqueados}
@@ -454,7 +429,7 @@ export function LancamentoFormulario({
         accessibilityLabel={modoAjuste ? 'Conta do ajuste' : 'Conta do lançamento'} style={{ gap: 6 }}>
         <Label size="caption" weight="semibold" muted>Conta</Label>
         <Row>
-          {contasDisponiveis.map(conta => <Opcao key={conta.id}
+          {contasDisponiveis.map(conta => <OpcaoCampo key={conta.id}
             rotulo={`${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
             acessibilidade={`Conta ${conta.nome}${conta.arquivada ? ' (arquivada)' : ''}`}
             selecionado={contaId === conta.id} desabilitado={camposBloqueados}
@@ -472,7 +447,7 @@ export function LancamentoFormulario({
         <Row>
           {categoriasDisponiveis.map(categoria => {
             const caminho = caminhoCategoria(categorias, categoria.id) ?? categoria.nome;
-            return <Opcao key={categoria.id}
+            return <OpcaoCampo key={categoria.id}
               rotulo={`${caminho}${categoria.arquivada ? ' (arquivada)' : ''}`}
               acessibilidade={`Categoria ${caminho}${categoria.arquivada ? ' (arquivada)' : ''}`}
               selecionado={categoriaId === categoria.id} desabilitado={camposBloqueados}

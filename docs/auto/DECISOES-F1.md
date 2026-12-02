@@ -1425,3 +1425,80 @@
   dependência nova e sem arquivo do web editado.
 - **Motivo:** o rótulo deixa de prometer filtro; o dashboard não some numa recarga; os campos/ordem têm prova
   explícita e o endurecimento de texto/moeda é observável.
+
+## F1-T09-mobile (2026-12-01) — lançamento rápido na aba "+"
+
+### D114 — A aba "+" vira o lançamento rápido, com tela compacta própria na mesma aba
+- **Contexto:** `app/(main)/financas/novoLancamento.tsx` era `FinancasPlaceholder` e a F1-T09 é a tarefa que a
+  preenche. Modal, rota nova ou sexta aba mudariam a navegação do ADR-0003; reusar o `LancamentoFormulario` completo
+  traria 10+ campos e não entregaria a meta de ≤ 15 s.
+- **Opções:** (a) modal/floating action com formulário duplicado; (b) tela compacta na aba "+" já existente;
+  (c) preparar o formulário completo da aba Lançamentos (forma do web).
+- **Escolha:** (b). `novoLancamento.tsx` passa a renderizar `LancamentoRapidoScreen`; as cinco abas, a ordem, o
+  ícone "＋" e o destino do seletor de módulo continuam iguais; nenhuma rota/deep link novo.
+- **Motivo:** o app não tem teclado físico global (`Alt+N` do web) e a aba "+" já é a descoberta do fluxo. A tela
+  compacta tem tipo (só Receita/Despesa), descrição com foco, valor (`CampoDinheiro`), data (`CampoData`), conta,
+  categoria e "Já foi pago" — o caminho diário é descrição → valor → salvar.
+
+### D115 — Defaults e memória: despesa, hoje, pendente; ids só em memória, por usuário
+- **Contexto:** a spec §4/§12 e as D264/D269 do web pedem despesa, data de hoje, `pagoEm` nulo, conta/categoria da
+  última criação simples (só ativas e da natureza) e fallback para a única conta ativa; nada financeiro em storage.
+- **Escolha:** `dataHojeApi()` (calendário do aparelho) é a mesma fonte do formulário completo — o servidor não
+  expõe "hoje" fora de saldos/resumo e o rápido não faz chamada extra; alinhar ao fuso do espaço fica com a
+  F1-T10/owner (pendência já registrada na entrega web). `src/domain/financas/lancamento-rapido.ts` mantém
+  `{contaId, categorias: {DESPESA, RECEITA}}` **em memória do processo**, vinculada ao `usuarioId` da sessão:
+  - conta lembrada só vale se ainda estiver **ativa**; sem ela, a **única** conta ativa vira o padrão; senão vazio;
+  - categoria lembrada só vale se existir, estiver ativa e for da natureza do tipo; não há fallback de categoria;
+  - só uma criação **simples bem-sucedida** atualiza a memória; ids inválidos não apagam o padrão;
+  - trocar a natureza limpa a categoria incompatível e **reaplica a lembrada da nova natureza** (D269 do web);
+  - 401/logout/troca de usuário limpam a memória (`limparMemoriaLancamentoRapido`/`iniciarMemoria...`).
+- **Motivo:** nenhum valor/descrição/moeda vai para `AsyncStorage`/`SecureStore`/URL/log (W4), o padrão é sempre
+  revalidado contra a lista do servidor e a conta arquivada nunca é oferecida — o teste de domínio cobre cada caso.
+
+### D116 — Escrita reusa o contrato da F1-T03: `Idempotency-Key`, trava de duplo envio e 401/W4
+- **Escolha:** `criarLancamento` com `Idempotency-Key` por **sessão do formulário** (`chaveDoEnvio` reusa a chave
+  na retentativa do mesmo payload, renova após sucesso/alteração/422 `CHAVE_IDEMPOTENCIA_REUTILIZADA`), trava
+  síncrona (`enviando`) contra dois toques no mesmo frame, campos bloqueados enquanto salva e/ou em espera. Corpo
+  exatamente `tipo`, `descricao` (trim), `valorCentavos`, `data`, `pagoEm`, `contaId`, `categoriaId` e
+  `observacao: null` — sem `moeda`, `versao`, `pago` nem ids de espaço/usuário. Erros pela `problemaDe`:
+  `errors[]` por campo, 409/404/413/422/429 (`Retry-After` com contagem) e 401 encerra a sessão, descarta
+  formulário/chave/memória e não deixa dado em memória. Validação local reusa `descricaoLancamentoValida`,
+  `valorLancamentoValido`, `dataApiValida`, `pagoEmValido`, `contasParaLancamento`/`categoriasParaLancamento`.
+- **Motivo:** nenhuma regra de dinheiro/datas é duplicada; o rápido é o mesmo `POST` da F1-T03 (RN-100) e a
+  idempotência impede lançamento duplicado em retry (M4/W12).
+
+### D117 — "Usar formulário completo": intenção de UI em memória e rascunho preservado na aba "+"
+- **Contexto:** o rápido só oferece Receita/Despesa; transferência e ajuste vivem no formulário da aba Lançamentos.
+  Não há canal seguro para levar descrição/valor entre abas sem storage/URL/global financeiro (W4), e a orientação
+  da sub-tarefa é registrar a limitação quando esse canal não existir.
+- **Opções:** (a) mandar o rascunho por storage/URL/estado global; (b) só navegar para a lista; (c) navegar e pedir
+  ao foco da lista que abra a criação em branco, sem transferir nada.
+- **Escolha:** (c). `solicitarFormularioCompleto()` grava **um booleano de intenção** em memória; a aba Lançamentos
+  consome no foco e, após a carga, abre a criação simples em branco (despesa) se não houver formulário/edição/
+  histórico aberto. Nenhum valor, descrição, conta ou categoria vai junto. O rascunho digitado no "+" continua na
+  aba (ela permanece montada) e não é copiado nem descartado pela navegação. A própria tela explica isso.
+- **Motivo:** cumpre "leva ao formulário completo" sem violar W4 nem mudar deep links; se a lista já tem um
+  formulário/edição aberto, o pedido não substitui o rascunho existente (defesa contra perda de digitação).
+
+### D118 — Lista e Resumo revalidam no foco por uma revisão em memória (sem cache)
+- **Contexto:** o rápido cria em outra aba; `LancamentosScreen`/`ResumoScreen` carregam uma vez e não tinham gatilho
+  de foco. A sub-tarefa pede que a lista/resumo reflitam a criação quando o usuário voltar, sem criar cache.
+- **Escolha:** `src/domain/financas/revalidacao.ts` mantém um contador de revisão de processo; o rápido marca
+  `marcarFinancasAlteradas()` só no sucesso. As duas telas usam `useFocusEffect` e recarregam **somente** quando a
+  revisão mudou desde o último foco — sem escrita, o foco não dispara requisição; os dados continuam vindo do
+  servidor (nenhum cache financeiro). O efeito usa refs para `carregar`/filtros e não muda a identidade a cada render.
+- **Motivo:** é o mesmo padrão de recarga pós-escrita das outras abas, agora disparado pelo foco; testes provam a
+  recarga com revisão e a **ausência** de requisição sem escrita.
+
+### D119 — Evidência, testes e pendências
+- **Evidência:** `npm run verify` **full verde** em 2026-12-01 — **48 suítes / 582 testes** (558 da F1-T08 +
+  24 novos: 6 de domínio, 14 da tela, 2 de Lançamentos, 1 do Resumo e 1 da aba "+"), typecheck, lint e export
+  Web/iOS/Android. Nenhum teste existente foi enfraquecido: os mocks de `expo-router` das telas que agora usam foco
+  passaram a fornecer `useFocusEffect` (sem remover asserções) e `tests/financas.test.tsx` ganhou o caso da aba "+".
+- **Pendências:** validação visual/leitor de tela em aparelho físico (foco, teclado sobre o formulário, anúncio das
+  mensagens, alvos de toque); data do rápido continua o `hoje` do aparelho (decisão da F1-T10/owner, como no web);
+  o rascunho do "+" não é transferido para o formulário completo (D117); 429 por instância (DD-02), 401 dos
+  providers, cache HTTP, backup do token e chave sem Web Crypto seguem com F1-T10-mobile/3.4/LGPD. A flag
+  `app.modulos.financas.habilitado` continua desligada em produção até o fechamento da fase (F1-T10).
+- **Motivo:** a entrega tem prova observável, o que não foi feito está explícito e nenhum status do threat model foi
+  promovido sem controle novo.

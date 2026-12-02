@@ -10,15 +10,23 @@ import { ModuloProvider } from '../src/state/ModuloProvider';
 import { ThemeProvider } from '../src/theme/ThemeProvider';
 import { sessionStorage } from '../src/services/sessionStorage';
 import { dataHojeApi, formatarDataApi } from '../src/domain/financas/data';
+import { marcarFinancasAlteradas } from '../src/domain/financas/revalidacao';
+import {
+  limparMemoriaLancamentoRapido, solicitarFormularioCompleto,
+} from '../src/domain/financas/lancamento-rapido';
 import {
   CategoriaFinanceira, ContaFinanceira, LancamentoFinanceiro,
 } from '../src/types/financas';
+
+const mockEfeitosFoco: (() => void | (() => void))[] = [];
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true,
   }),
   usePathname: () => '/financas/lancamentos',
+  // A tela recarrega no foco quando outra aba escreveu; o teste dispara o efeito manualmente.
+  useFocusEffect: (effect: () => void | (() => void)) => { mockEfeitosFoco.push(effect); },
 }));
 
 jest.mock('../src/services/sessionStorage', () => ({
@@ -41,6 +49,8 @@ const fetchMock = jest.fn();
 beforeEach(() => {
   global.fetch = fetchMock;
   fetchMock.mockReset();
+  mockEfeitosFoco.length = 0;
+  limparMemoriaLancamentoRapido();
   jest.mocked(sessionStorage.read).mockResolvedValue(usuario);
   jest.mocked(sessionStorage.write).mockResolvedValue(undefined);
 });
@@ -1235,5 +1245,44 @@ describe('LancamentosScreen — persistência', () => {
     } finally {
       setItem.mockRestore();
     }
+  });
+});
+
+describe('LancamentosScreen — revalidação por escrita em outra aba (F1-T09)', () => {
+  function urlsDaConsulta() {
+    return fetchMock.mock.calls
+      .map(([url]) => String(url))
+      .filter(url => url.includes('/api/financas/lancamentos/consulta'));
+  }
+
+  it('recarrega no foco somente quando outra aba registrou uma escrita', async () => {
+    comModulos(leituras());
+    renderLancamentos();
+
+    await screen.findByText('Almoço');
+    const chamadasIniciais = urlsDaConsulta().length;
+    expect(mockEfeitosFoco.length).toBeGreaterThan(0);
+
+    // Foco sem escrita (ex.: trocar de aba e voltar) não faz requisição nova.
+    act(() => { mockEfeitosFoco[mockEfeitosFoco.length - 1](); });
+    expect(urlsDaConsulta()).toHaveLength(chamadasIniciais);
+
+    // Lançamento rápido marcou a revisão: o próximo foco recarrega a primeira página.
+    act(() => { marcarFinancasAlteradas(); });
+    await act(async () => { mockEfeitosFoco[mockEfeitosFoco.length - 1](); });
+    await waitFor(() => expect(urlsDaConsulta().length).toBe(chamadasIniciais + 1));
+  });
+
+  it('abre o formulário completo em branco quando o rápido pede "Usar formulário completo"', async () => {
+    comModulos(leituras({ lancamentos: [] }));
+    renderLancamentos();
+
+    await screen.findByText('Nenhum lançamento por aqui');
+    act(() => { solicitarFormularioCompleto(); });
+    await act(async () => { mockEfeitosFoco[mockEfeitosFoco.length - 1](); });
+    await screen.findByText('Novo lançamento');
+    expect(screen.getByLabelText('Tipo Despesa').props.accessibilityState)
+      .toMatchObject({ selected: true });
+    expect(screen.getByLabelText('Descrição').props.value).toBe('');
   });
 });

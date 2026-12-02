@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 import {
   Badge, Button, Confirm, EmptyState, ErrorState, IconButton, Label, LoadingSkeleton, PremiumCard,
@@ -35,6 +36,8 @@ import {
 import {
   itensDoLote, MAX_ITENS_LOTE, naturezaDaSelecao, selecionarTodos,
 } from '../../domain/financas/lote-lancamentos';
+import { revisaoDasFinancas } from '../../domain/financas/revalidacao';
+import { consumirSolicitacaoFormularioCompleto } from '../../domain/financas/lancamento-rapido';
 import { tokens, useTheme } from '../../theme/ThemeProvider';
 import { FiltrosLancamentosSheet } from './FiltrosLancamentosSheet';
 import { CategoriaLoteSheet } from './CategoriaLoteSheet';
@@ -303,6 +306,8 @@ export default function LancamentosScreen() {
   const [ocupado, setOcupado] = useState(false);
   const [formAberto, setFormAberto] = useState(false);
   const [formChave, setFormChave] = useState(0);
+  /** Pedido vindo do lançamento rápido ("Usar formulário completo"): abrir a criação simples em branco. */
+  const [pedidoFormularioCompleto, setPedidoFormularioCompleto] = useState(false);
   const [editando, setEditando] = useState<LancamentoFinanceiro | null>(null);
   const [editandoTransferencia, setEditandoTransferencia] =
     useState<TransferenciaConsolidada | null>(null);
@@ -331,6 +336,10 @@ export default function LancamentosScreen() {
   const maisEmVoo = useRef(false);
   /** Chave pendente do envio: reusa na retentativa do mesmo payload e renova ao mudar os dados. */
   const chavePendente = useRef<{ chave: string; impressao: string } | null>(null);
+  /** Revisão das escritas financeiras vista pela tela: só recarrega no foco quando outra aba escreveu. */
+  const revisaoVista = useRef(revisaoDasFinancas());
+  /** `abrirNova` atualizado a cada render para o efeito do pedido do rápido (sem reexecutar por dependência). */
+  const abrirNovaRef = useRef(abrirNova);
 
   useEffect(() => {
     montado.current = true;
@@ -437,6 +446,7 @@ export default function LancamentosScreen() {
     setFiltrosAbertos(false);
     setErrosFiltros({});
     setFormAberto(false);
+    setPedidoFormularioCompleto(false);
     setEditando(null);
     setEditandoTransferencia(null);
     setHistorico(null);
@@ -451,6 +461,35 @@ export default function LancamentosScreen() {
     setFeedback(null);
     void carregar(FILTROS_VAZIOS);
   }, [carregar]);
+
+  // O efeito de foco lê sempre o `carregar`/recorte mais recente sem trocar de identidade a cada render.
+  const carregarRef = useRef(carregar);
+  const filtrosRef = useRef(filtros);
+  useEffect(() => { carregarRef.current = carregar; }, [carregar]);
+  useEffect(() => { filtrosRef.current = filtros; }, [filtros]);
+
+  useFocusEffect(useCallback(() => {
+    // "Usar formulário completo" do rápido: só a intenção de UI é lembrada (nenhum rascunho é transferido).
+    if (consumirSolicitacaoFormularioCompleto()) setPedidoFormularioCompleto(true);
+    // Escrita feita em outra aba (ex.: lançamento rápido) invalida a lista: recarrega a primeira página
+    // com o recorte atual. Sem escrita, o foco não dispara requisição (não há cache de dado financeiro).
+    if (revisaoDasFinancas() !== revisaoVista.current) {
+      revisaoVista.current = revisaoDasFinancas();
+      void carregarRef.current(filtrosRef.current, { preservarMensagem: true });
+    }
+  }, []));
+
+  useEffect(() => { abrirNovaRef.current = abrirNova; });
+
+  useEffect(() => {
+    // Abre a criação simples em branco depois da carga; se já há formulário/edição/histórico, não substitui
+    // o rascunho existente — o pedido só direciona a aba para o formulário completo.
+    if (!pedidoFormularioCompleto || carregando) return;
+    setPedidoFormularioCompleto(false);
+    if (erroCarga || formAberto || editando || editandoTransferencia || historico || selecionando) return;
+    abrirNovaRef.current();
+  }, [pedidoFormularioCompleto, carregando, erroCarga, formAberto, editando,
+    editandoTransferencia, historico, selecionando]);
 
   const acoesBloqueadas = salvando || ocupado || enviandoLote || carregando
     || esperaSegundos !== null;

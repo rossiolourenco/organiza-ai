@@ -9,14 +9,18 @@ import { ModuloProvider } from '../src/state/ModuloProvider';
 import { ThemeProvider } from '../src/theme/ThemeProvider';
 import { sessionStorage } from '../src/services/sessionStorage';
 import { ResumoFinanceiro } from '../src/types/financas';
+import { marcarFinancasAlteradas } from '../src/domain/financas/revalidacao';
 
 const mockRouter = {
   push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true,
 };
+const mockEfeitosFoco: (() => void | (() => void))[] = [];
 
 jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   usePathname: () => '/financas/resumo',
+  // A tela recarrega no foco quando outra aba escreveu; o teste dispara o efeito manualmente.
+  useFocusEffect: (effect: () => void | (() => void)) => { mockEfeitosFoco.push(effect); },
 }));
 
 jest.mock('../src/services/sessionStorage', () => ({
@@ -40,6 +44,7 @@ beforeEach(() => {
   global.fetch = fetchMock;
   fetchMock.mockReset();
   mockRouter.push.mockClear();
+  mockEfeitosFoco.length = 0;
   jest.mocked(sessionStorage.read).mockResolvedValue(usuario);
   jest.mocked(sessionStorage.write).mockResolvedValue(undefined);
 });
@@ -346,5 +351,23 @@ describe('ResumoScreen — dashboard do resumo financeiro', () => {
     } finally {
       setItem.mockRestore();
     }
+  });
+
+  it('recarrega no foco somente quando outra aba registrou uma escrita (F1-T09)', async () => {
+    comResumo(async () => resposta(resumoDoEspaco()));
+    renderResumo();
+
+    await screen.findByText('Quanto você tem hoje');
+    const chamadasIniciais = chamadasResumo();
+    expect(mockEfeitosFoco.length).toBeGreaterThan(0);
+
+    // Foco sem escrita não faz requisição nova.
+    act(() => { mockEfeitosFoco[mockEfeitosFoco.length - 1](); });
+    expect(chamadasResumo()).toBe(chamadasIniciais);
+
+    // Lançamento rápido marcou a revisão: o próximo foco relê o resumo do servidor.
+    act(() => { marcarFinancasAlteradas(); });
+    await act(async () => { mockEfeitosFoco[mockEfeitosFoco.length - 1](); });
+    await waitFor(() => expect(chamadasResumo()).toBe(chamadasIniciais + 1));
   });
 });

@@ -271,3 +271,15 @@ test('deep link /financas/lancamentos com a flag desligada volta para o Início'
   expect(navigation.getPathname()).toBe('/home');
   expect(screen.queryByText('Nenhum lançamento por aqui')).toBeNull();
 }, 15000);
+
+test('aba + abre o lançamento rápido com despesa, hoje e pendente (F1-T09)', async () => {
+  mockFetch(true);
+  const navigation = renderRouter(routes, { initialUrl: '/financas/novoLancamento' });
+  await screen.findByText('Novo lançamento');
+  expect(navigation.getPathname()).toContain('/financas/novoLancamento');
+  expect(screen.getByLabelText('Tipo Despesa').props.accessibilityState)
+    .toMatchObject({ selected: true });
+  expect(screen.getByLabelText('Já foi pago').props.accessibilityState)
+    .toMatchObject({ checked: false });
+  expect(screen.queryByText(/chega em breve/)).toBeNull();
+}, 15000);

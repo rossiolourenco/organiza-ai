@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 import {
   Button, Divider, ErrorState, Label, LoadingSkeleton, PremiumCard, Row, Screen,
@@ -14,6 +14,7 @@ import {
   corDoResumo, periodoDoResumo, rotuloDoTipoResumo, sinalDoResumo,
 } from '../../domain/financas/resumo';
 import { formatarValorSaldo } from '../../domain/financas/saldos';
+import { revisaoDasFinancas } from '../../domain/financas/revalidacao';
 import { ErroDeFormulario, traduzirErroDeTransporte } from '../../domain/financas/problema-api';
 import { tokens, useTheme } from '../../theme/ThemeProvider';
 import { ModuloSeletor } from './ModuloSeletor';
@@ -101,6 +102,8 @@ export default function ResumoScreen() {
   /** Geração da carga: "Atualizar"/pull descartam a resposta de uma consulta antiga (fora de ordem). */
   const geracao = useRef(0);
   const montado = useRef(true);
+  /** Revisão das escritas financeiras vista pela tela: só recarrega no foco quando outra aba escreveu. */
+  const revisaoVista = useRef(revisaoDasFinancas());
 
   useEffect(() => {
     montado.current = true;
@@ -135,6 +138,16 @@ export default function ResumoScreen() {
     setCarregando(true);
     void carregar();
   }, [carregar]);
+
+  // O resumo recarrega ao ganhar foco **somente** quando outra aba registrou uma escrita (ex.: lançamento
+  // rápido). Sem escrita, o foco não dispara requisição e o dashboard continua o último válido.
+  const carregarRef = useRef(carregar);
+  useEffect(() => { carregarRef.current = carregar; }, [carregar]);
+  useFocusEffect(useCallback(() => {
+    if (revisaoDasFinancas() === revisaoVista.current) return;
+    revisaoVista.current = revisaoDasFinancas();
+    void carregarRef.current();
+  }, []));
 
   if (!session) return null;
 

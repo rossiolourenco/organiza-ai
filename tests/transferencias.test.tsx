@@ -13,12 +13,17 @@ import {
   CategoriaFinanceira, ContaFinanceira, LancamentoFinanceiro, TransferenciaFinanceira,
 } from '../src/types/financas';
 
-jest.mock('expo-router', () => ({
-  useRouter: () => ({
-    push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true,
-  }),
-  usePathname: () => '/financas/lancamentos',
-}));
+jest.mock('expo-router', () => {
+  // `useFocusEffect` (revalidação por foco) vira `useEffect` no teste, sem navegador.
+  const { useEffect } = jest.requireActual<typeof import('react')>('react');
+  return {
+    useRouter: () => ({
+      push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true,
+    }),
+    usePathname: () => '/financas/lancamentos',
+    useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),
+  };
+});
 
 jest.mock('../src/services/sessionStorage', () => ({
   sessionStorage: { read: jest.fn(async () => null), write: jest.fn(async () => undefined) },
