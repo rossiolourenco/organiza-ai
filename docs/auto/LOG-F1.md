@@ -246,6 +246,48 @@
 - **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T09 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
   `organiza-ai-web`).
 
+## F1-T10-mobile — E2E do MVP e checklist de release no app ✅ (2026-12-02)
+
+- **Risco:** sim (E2E do fluxo financeiro completo e fechamento de evidência de release).
+- **Spec:** `../organiza-ai-web/docs/specs/F1-T10-e2e-e-release.md` (§5 delimita o que é do app; §9/§10 do
+  `CHECKLIST-RELEASE-4.0.md` são do dono `organiza-ai`).
+- **Commits:** `b6f391b` (E2E + roteiro + docs), `0a23b8f` (isolamento da prova de sessão no E2E), `2acd8db` e
+  `4054f6f` (roteiro/LEIA-ME) e `4abea03` (correções da rodada 1).
+- **Entregue:** `tests/financas-mvp-e2e.test.tsx` com a **árvore real de `app/`** (`renderRouter('./app')`) e `fetch`
+  mockado no envelope do contrato — seletor/flag → Resumo (literais) → Contas (criação com `Idempotency-Key`, saldos
+  realizado/previsto distintos do inicial) → Categorias → Lançamentos (receita/despesa, transferência, ajuste, filtro,
+  `cursor`, "Carregar mais", lote `{id,versao}` sem chave, histórico sem IP/UA) → "+" (rápido) → Planejar; 401, 409,
+  flag desligada, deep link `/financas` sem sessão (A7) e **storage zero**. Roteiro manual novo
+  `docs/financas/E2E-MOBILE.md` (M1–M7) **não executado**, em staging/ensaio com conta `@demo.invalid`, mais
+  `LEIA-ME` atualizado.
+- **Honestidade da evidência:** **§9.4 (gate)** tem evidência real do app; **§9.1** tem **apenas a parte funcional
+  automatizada (Jest)** — a execução **no aparelho** segue pendente do dono, junto de **§9.2/§9.3 e §10** (ATS/HTTPS,
+  cache HTTP, backup do Keychain, app switcher/RA8, teclado/leitor de tela, Hermes/D7, R14/pinning, guarda de build,
+  caches LGPD, revisão humana). Nenhum status promovido no threat model; a "fase dona" dos gaps foi reatribuída para
+  **3.4 / LGPD / mobile-segurança no build 4.0 / F2**.
+- **Revisão:** `reviewer` **aprovado com ressalvas** (3 médios + 8 baixos) e `security-auditor` **sem achado
+  bloqueante/alto** (1 médio + 2 baixos — ambos convergiram no §9.1). Corrigidos: §9.1 qualificado como parcial (sem
+  evidência falsa), fixture de saldos **não derivável** (realizado 90000/previsto 95000 ≠ inicial 100000), `PUT` de
+  conta com corpo completo comparado por `toEqual` e validado antes do 409, `GET`/query exigidos no servidor falso,
+  esperas de carregamento, título do 401 alinhado, roteiro apontando §11 e **sem** host de produção como ensaio,
+  `FinancasPlaceholder` com dono/gatilho (remoção bloqueada no ambiente) e "Estado atual" coerente com os `[ ]`.
+- **Gate:** `npm run verify` full **verde** (executor e orquestrador em `4abea03`) — **49 suítes / 597 testes**,
+  typecheck, lint e export Web/iOS/Android. Nenhum teste existente alterado, nenhuma dependência nova, nenhum arquivo
+  protegido tocado.
+- **Limitações/pendências do dono (bloqueadores do release):** executar o roteiro de aparelho (build de ensaio) e
+  decidir R14/pinning; `--postgres`/CA-isolamento no CI; privacidade/termos; flag `app.modulos.financas.habilitado`
+  segue `false` até o fechamento; `FinancasPlaceholder` a remover; revalidar Contas/saldos no foco.
+- **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T10 ✅ (três partes) e `docs/PROGRESS.md` com a `-mobile`
+  (sem commit no `organiza-ai-web`).
+
+## Fim da fase F1 (app)
+
+As **dez** partes `-mobile` da Fase 1 (F1-T01 a F1-T10) estão concluídas na branch `fase/F1`: **597 testes** e
+`npm run verify` full verdes no último commit; nenhum arquivo protegido (`AGENTS.md`, `opencode.json*`, `.opencode/`,
+`.github/`, `package.json`, `app.json`, `eas.json`, `.env`) alterado e nenhum push/PR/merge feito pelo agente. O que
+resta é do dono: executar o roteiro de aparelho, decidir R14/§10, rodar `--postgres` no CI, assinar o checklist e
+"Fechar a fase" (`../organiza-ai-web/docs/financas/AUTOMACAO.md`).
+
 ## F1-T03-mobile — lançamentos (receita/despesa, pago/pendente) ✅ (2026-12-01)
 
 - **Risco:** sim (primeira tela com **valor de lançamento**, escrita financeira, `Idempotency-Key`, `versao` e
