@@ -59,6 +59,7 @@ beforeEach(async () => {
   fetchMock.mockReset();
   jest.mocked(sessionStorage.read).mockResolvedValue(usuario);
   jest.mocked(sessionStorage.write).mockResolvedValue(undefined);
+  jest.mocked(sessionStorage.write).mockClear();
   jest.mocked(SecureStore.setItemAsync).mockClear();
   jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
   global.fetch = fetchMock;
