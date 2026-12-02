@@ -185,6 +185,35 @@
 - **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T07 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
   `organiza-ai-web`).
 
+## F1-T08-mobile — resumo financeiro (dashboard) ✅ (2026-12-01)
+
+- **Risco:** sim (leitura de saldos/fluxos/totais financeiros na primeira tela do módulo).
+- **Spec:** `../organiza-ai-web/docs/specs/F1-T08-resumo-financeiro.md` (Aprovada; §8 contrato — rota sem parâmetros,
+  `hoje`/mês do servidor, totais literais, previsto ancorado no realizado de hoje; §4 RN-001/010/011/015/060/070/080;
+  §13 web como referência). ADR-0003.
+- **Commits:** `4d0a292` (entrega) e `cf8d0df` (correções da rodada 1).
+- **Entregue:** `ResumoScreen` na **aba Resumo** (sem rota/aba nova) consumindo `GET /api/financas/resumo` em uma única
+  leitura: card com saldo das contas ativas + previsto do fim do mês, **arquivadas em bloco separado** fora do total
+  (RN-015/D243), receitas/despesas/resultado do mês **literais** (negativo destacado), despesas por categoria raiz na
+  **ordem do servidor** (cor validada) e próximas contas com data/tipo/conta/categoria/valor; links abrem Lançamentos
+  **sem filtro** (pendência registrada). Leitura estrita em `src/services/financas.ts` (`lerResumo`) e domínio em
+  `src/domain/financas/resumo.ts`.
+- **Regras respeitadas:** **nenhuma soma/reconstrução** no cliente (prova com total incoerente e resultado diferente de
+  receitas − despesas); `—` só fora do contrato; nada em `AsyncStorage`/`SecureStore`; 401 no `expire`.
+- **Revisão:** `reviewer` **aprovado com ressalvas** (5 baixos) e `security-auditor` **sem achado bloqueante/alto**
+  (2 baixos). Corrigidos: rótulo "Ver todos os lançamentos" (não promete filtro), recarga mantendo o último resumo
+  (skeleton só sem dados), asserções de receitas/despesas e da ordem/valores das categorias, **endurecimento do texto
+  vindo do servidor** (controles/bidi/tetos) e **moeda de `proximasContas` conferida com a do envelope**. Teto
+  defensivo de 1.000 categorias mantido (espelho do web/D262).
+- **Gate:** `npm run verify` full **verde** (executor e orquestrador em `cf8d0df`) — **46 suítes / 558 testes**,
+  typecheck, lint e export Web/iOS/Android.
+- **Limitações/pendências:** filtros por mês/categoria/dia nos links exigem a aba Lançamentos aceitar parâmetros
+  (tarefa própria/F1-T10); próximas contas só exibidas; validação visual/leitor de tela em aparelho; p95/consulta
+  única/`REPEATABLE READ`/teto `2^53-1` com F1-T10/owner; 401 dos providers, cache HTTP e backup do token com
+  F1-T10/3.4/LGPD. Sem dependência nova, sem migration e nenhum arquivo de Tarefas/shell alterado.
+- **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T08 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
+  `organiza-ai-web`).
+
 ## F1-T03-mobile — lançamentos (receita/despesa, pago/pendente) ✅ (2026-12-01)
 
 - **Risco:** sim (primeira tela com **valor de lançamento**, escrita financeira, `Idempotency-Key`, `versao` e
