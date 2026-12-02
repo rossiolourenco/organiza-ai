@@ -7,14 +7,16 @@ _Última atualização: 2026-12-01_
 
 ## Estado atual
 - Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile, F0-T08-mobile,
-  F0-T09-mobile, F1-T01-mobile, F1-T02-mobile, F1-T03-mobile, F1-T04-mobile, F1-T05-mobile, F1-T06-mobile e
-  F1-T07-mobile concluídas** (seletor/casca com flag e preferência local; dinheiro em centavos, data sem fuso,
-  Problem Details e os campos `CampoDinheiro`/`CampoData`; **Contas financeiras**; **Categorias financeiras** em dois
-  níveis com conjunto padrão; **Lançamentos** de receita/despesa com pago/pendente por `pagoEm`; **Transferências**
-  entre contas como uma linha neutra, editáveis/excluíveis pelo `grupoId`; **Saldos** realizado/previsto e totais do
-  servidor na tela de Contas; **consulta paginada** com pull-to-refresh/"Carregar mais", filtros em bottom sheet,
-  ações em lote e histórico em tela própria; **ajuste de saldo** com direção, rota própria e fora do lote). Falta
-  fechar a F0 no web (linkar a assinatura no §8) e abrir o PR.
+  F0-T09-mobile, F1-T01-mobile, F1-T02-mobile, F1-T03-mobile, F1-T04-mobile, F1-T05-mobile, F1-T06-mobile,
+  F1-T07-mobile e F1-T08-mobile concluídas** (seletor/casca com flag e preferência local; dinheiro em centavos,
+  data sem fuso, Problem Details e os campos `CampoDinheiro`/`CampoData`; **Contas financeiras**; **Categorias
+  financeiras** em dois níveis com conjunto padrão; **Lançamentos** de receita/despesa com pago/pendente por
+  `pagoEm`; **Transferências** entre contas como uma linha neutra, editáveis/excluíveis pelo `grupoId`; **Saldos**
+  realizado/previsto e totais do servidor na tela de Contas; **consulta paginada** com pull-to-refresh/"Carregar
+  mais", filtros em bottom sheet, ações em lote e histórico em tela própria; **ajuste de saldo** com direção, rota
+  própria e fora do lote; **resumo/dashboard** na aba Resumo com saldo ativo/arquivadas, previsto do fim do mês,
+  fluxos e resultado literais, despesas por categoria raiz e próximas contas). Falta fechar a F0 no web (linkar a
+  assinatura no §8) e abrir o PR.
 - Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
   módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho; Finanças >
   Planejar abre as telas de Contas e Categorias (rotas ocultas, sem aba nova) e a aba **Lançamentos** lista, cria,
@@ -25,29 +27,33 @@ _Última atualização: 2026-12-01_
   memória), **seleção com ações em lote** (marcar pago/pendente, mudar categoria e excluir; `{id, versao}`, sem
   `Idempotency-Key`; transferência e ajuste ficam fora) e **histórico** por lançamento/perna em tela própria, sem
   IP/UA; a tela de Contas mostra o card de **saldos** (data de referência com "Hoje", `incluirArquivadas` sob
-  demanda, realizado/previsto por conta e os dois totais do servidor, sem soma no app).
+  demanda, realizado/previsto por conta e os dois totais do servidor, sem soma no app); a aba **Resumo** consome
+  `GET /api/financas/resumo` e mostra o saldo das contas ativas, o previsto do fim do mês, o saldo das arquivadas em
+  bloco separado (nunca somado), receitas/despesas/resultado do mês literais (negativo destacado), despesas por
+  categoria raiz e as próximas contas pendentes, tudo calculado no servidor.
 - Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; telas
-  financeiras restantes (resumo/dashboard e orçamento).
+  financeiras restantes (orçamento) e F1-T09/T10.
 
 ## Em andamento
 - [ ] Fechar a F0 no `organiza-ai-web`: linkar `docs/financas/THREAT-MODEL-MOBILE.md` na seção 8 do
   `docs/financas/THREAT-MODEL.md` e marcar a F0-T09 no roadmap (o orquestrador atualiza sem commit; o dono commita
   o web; o executor não edita o web).
-- [ ] F1-T08 mobile (resumo/dashboard) e F1-T09/F1-T10; transferências (F1-T04), saldos (F1-T05), consulta/
-  filtros/lote e histórico (F1-T06) e ajuste de saldo (F1-T07) já estão no app — as partes `-mobile` de **F1-T04 e
-  F1-T07** tratam transferência e ajuste, então a condição da flag do D231/D35 está atendida no app; restam
-  F1-T08/T09/T10 para fechar a fase.
+- [ ] F1-T09/F1-T10 mobile; transferências (F1-T04), saldos (F1-T05), consulta/filtros/lote e histórico (F1-T06),
+  ajuste de saldo (F1-T07) e resumo/dashboard (F1-T08) já estão no app — as partes `-mobile` de **F1-T04 e F1-T07**
+  tratam transferência e ajuste, então a condição da flag do D231/D35 está atendida no app; restam F1-T09/T10 para
+  fechar a fase.
 
 ## Próximas tarefas
 1. Fechar a F0 no web (assinatura mobile linkada no §8) e abrir o PR da `fase/F0`.
 2. Acompanhar a primeira execução do `CI Mobile` (secret `DEV_STANDARDS_TOKEN` já criado).
 3. Publicar o 3.3.1 nas lojas (pré-requisito).
 4. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência do dono**, fora do escopo das sub-tarefas da F0.
-5. F1-T08-mobile (resumo/dashboard) consumindo os contratos do web; depois F1-T09/F1-T10 e o fechamento de F1.
+5. F1-T09/F1-T10 mobile com os contratos do web; depois o fechamento de F1.
 
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T08-mobile: a aba **Resumo** deixa de ser placeholder e consome `GET /api/financas/resumo` sem query (`lerResumo` estrito, fora do contrato → erro com retry). Card com saldo das contas **ativas** e previsto do fim do mês; **arquivadas em bloco separado e fora do total** (RN-015/D243); receitas/despesas/resultado literais (negativo destacado, sem recálculo); despesas por categoria raiz na ordem do servidor com cor validada; próximas contas só exibidas com sinal do tipo. Links abrem a aba Lançamentos **sem filtro** (a tela não recebe params; pendência registrada). "Atualizar"/pull com geração descartando resposta antiga, 401 no `expire`, storage zero, `tabular-nums`/região viva/links com nome acessível. Testes de `financas.test.tsx` passam a esperar o dashboard e o seletor de módulo no lugar do botão do placeholder. Gate **46 suítes / 554 testes** | `docs/auto/DECISOES-F1.md` (D102–D109), spec `F1-T08` §8/§13, `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T07-mobile (rodada 1): comentário de `lerConsulta` alinhado (aceita `TRANSFERENCIA`/`AJUSTE` desde F1-T04/T07); `corpoDoAjuste()` valida e reduz o corpo antes do `fetch` (direção/valor/data/conta/`pagoEm`/textos e `versao` só no PUT, sem campo a mais); teste de exclusão prova a URL `/api/financas/ajustes/{id}` (sem `/lancamentos/`); edição de ajuste pago preserva e desmarcar “Já foi pago” envia `pagoEm: null`; RA8/SM8 passam a citar ajustes sem mudar decisão/severidade; 5 testes novos e gate **43 suítes / 527 testes** | `docs/auto/DECISOES-F1.md` (D98–D101), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T07-mobile: **ajuste de saldo** no app — `POST /financas/ajustes` (`Idempotency-Key`), `PUT`/`DELETE /ajustes/{id}` com `versao` (só no PUT) e `Location` não seguido; modo “Ajuste de saldo” no formulário (direção Entrada/Saída, valor/data/conta/descrição/observação, `pagoEm` opcional, sem categoria/moeda); lista com sinal da direção, “Sem categoria” e badge; filtro `tipo=AJUSTE`; ajuste **fora do lote** (sem checkbox, ignorado por “Selecionar todos” e pelo corpo); histórico com “Direção do ajuste”; 409/404 encerram edição e recarregam, 422/429/401 no padrão e storage zero; **falha fechada de `AJUSTE` removida** (`LancamentoNaoSuportadoError` apagado); gate **43 suítes / 522 testes** | `docs/auto/DECISOES-F1.md` (D89–D97), spec `F1-T07` §8/§14 |
 | 2026-12-01 | F1-T07-mobile (condição da flag D231/D35): as partes `-mobile` de **F1-T04 e F1-T07** agora tratam transferência e ajuste (exibição, filtro, edição/exclusão por rota própria e fora do lote); a exigência da D231 está atendida nas duas superfícies. `app.modulos.financas.habilitado` continua **desligada em produção** até o fechamento da fase (F1-T08/T09/T10) — nenhum status do threat model foi promovido sem prova | `docs/auto/DECISOES-F1.md` (D96), `docs/financas/THREAT-MODEL-MOBILE.md` |
@@ -255,6 +261,25 @@ _Última atualização: 2026-12-01_
 - F1-T06-mobile: validação em aparelho físico pendente (teclado sobre os bottom sheets — D85, leitor de tela nos
   chips/checkboxes, seleção com 100 itens, rolagem da `FlatList`, alvos de toque — D84 e "Voltar" físico — D86).
   Os testes cobrem comportamento, não o visual.
+- F1-T08-mobile (2026-12-01): a aba **Resumo** consome `GET /api/financas/resumo` (somente leitura, sem query, sem
+  `Idempotency-Key`) e mostra o dashboard com valores literais do servidor: ativas + previsto no card, arquivadas em
+  bloco separado e fora do total (RN-015/D243), fluxos e resultado (negativo destacado), despesas por categoria raiz
+  com cor validada e próximas contas na ordem do servidor. `lerResumo` recusa resposta fora do §8 (erro com retry),
+  "Atualizar"/pull descartam resposta antiga por geração, 401 chama `expire` e nada vai para storage.
+  `npm run verify` full **verde** em 2026-12-01 — **46 suítes / 554 testes**, typecheck, lint e export
+  Web/iOS/Android; commit local na `fase/F1`, sem push. Nenhum teste existente enfraquecido (os textos do
+  placeholder e o botão "Voltar para Tarefas" viraram dashboard e seletor de módulo; a asserção do RC-06 virou "só
+  `/financas/resumo` é consultado").
+- F1-T08-mobile (RA8): a captura de tela/app switcher passa a expor **saldo das ativas, previsto do fim do mês,
+  saldo das arquivadas, receitas/despesas/resultado do mês, despesas por categoria e as próximas contas**
+  (valor/descrição/conta/categoria); risco segue **aceito** (média), sem dependência nova, revisão em F2/F1-T10.
+- F1-T08-mobile (pendências): os links de mês/categoria navegam para `/financas/lancamentos` **sem filtro**, porque a
+  aba não recebe params/query (o texto de busca é só em memória) — filtro por mês/categoria/dia/tipo exige mudar a
+  tela de Lançamentos (tarefa própria/F1-T10); as próximas contas são apenas exibidas. Validação visual/leitor de
+  tela em aparelho físico (região viva, links, telas estreitas) continua com o dono; p95/consulta única/
+  `REPEATABLE READ`/teto `2^53-1` seguem com F1-T10/owner; cache HTTP, 401 dos providers, backup do token e chave sem
+  Web Crypto seguem com F1-T10-mobile/3.4/LGPD. A flag `app.modulos.financas.habilitado` continua desligada em
+  produção até o fechamento da fase (F1-T09/T10).
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
@@ -371,3 +396,14 @@ _Última atualização: 2026-12-01_
 - F1-T06-mobile (revisão): conferir o contrato do lote sem `Idempotency-Key` (D189), o teto de 100 e a natureza
   única (D199), a recarga da primeira página após escrita/lote (D193), o "Carregar mais" sem duplicar e o
   histórico sem IP/UA; o R21 (access log) não muda nesta tarefa.
+- F1-T08-mobile: entregue em `src/types/financas.ts` (`ResumoFinanceiro`/`DespesaPorCategoria`/`ProximaConta`),
+  `src/domain/financas/resumo.ts` (`corDoResumo`, `sinalDoResumo`, `rotuloDoTipoResumo`, `periodoDoResumo`),
+  `src/features/financas/ResumoScreen.tsx` e `app/(main)/financas/resumo.tsx` (a aba deixa o placeholder),
+  `src/services/financas.ts` (`lerResumo`, `resumo`, tetos `MAX_PROXIMAS_CONTAS`/`MAX_DESPESAS_POR_CATEGORIA`).
+  Testes novos em `tests/{resumo,resumo-dominio,financas-resumo-servico}.test.*` (27) e ajustes em
+  `tests/financas.test.tsx` (mock do resumo; dashboard no lugar do texto do placeholder; seletor de módulo no lugar
+  do botão "Voltar para Tarefas"; RC-06 vira "só `/financas/resumo`"). Gate `npm run verify` full verde em
+  2026-12-01: **46 suítes / 554 testes**; decisões D102–D109.
+- F1-T08-mobile (revisão): conferir que nenhum valor é somado (fixture incoerente), o bloco das arquivadas continua
+  separado, `lerResumo` recusa o §8 fora do contrato (inclusive cor), o link de categoria não inventa filtro e o 401
+  chama `expire`; a aba Resumo é a única chamada financeira ao abrir.

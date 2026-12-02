@@ -28,12 +28,15 @@ import {
   ContaFinanceiraCriacao,
   ContaSaldo,
   DadosLancamentoHistorico,
+  DespesaPorCategoria,
   EventoHistoricoLancamento,
   FiltrosLancamentos,
   HistoricoLancamentoResposta,
   LancamentoFinanceiro,
   LancamentoFinanceiroAtualizacao,
   LancamentoFinanceiroCriacao,
+  ProximaConta,
+  ResumoFinanceiro,
   SaldosConsulta,
   SaldosDoEspaco,
   TransferenciaFinanceira,
@@ -994,4 +997,144 @@ export async function saldos(
   }
   const corpo = await request<unknown>(server, `${SALDOS}?${parametros.join('&')}`, {}, token);
   return lerSaldos(corpo);
+}
+
+const RESUMO = '/financas/resumo';
+
+/** Teto do contrato para `proximasContas` (RF-060.8): a lista nunca passa de 10 itens. */
+export const MAX_PROXIMAS_CONTAS = 10;
+
+/** Teto defensivo de `despesasPorCategoria` (uma linha por categoria raiz; o web usa o mesmo limite). */
+export const MAX_DESPESAS_POR_CATEGORIA = 1000;
+
+/** `true` para centavos inteiros no intervalo seguro de `number` e **não negativos** (somas do mês). */
+function centavosNaoNegativos(valor: unknown): valor is number {
+  return centavosSeguros(valor) && valor >= 0;
+}
+
+/**
+ * Confere uma despesa agrupada pela raiz (RN-060/RN-070).
+ *
+ * `categoriaId` é a chave da linha e é positivo; `centavos` é a soma da raiz + filhas no mês (nunca
+ * negativa); `cor` é `#RRGGBB` ou nula — um valor fora disso é resposta fora do contrato, como nas
+ * categorias (F1-T02) e nos saldos (F1-T05), para a tela não renderizar uma cor crua.
+ */
+function despesaPorCategoriaValida(item: unknown): item is DespesaPorCategoria {
+  if (typeof item !== 'object' || item === null) return false;
+  const despesa = item as Partial<DespesaPorCategoria>;
+  return idPositivo(despesa.categoriaId)
+    && typeof despesa.nome === 'string'
+    && (despesa.cor === null || despesa.cor === undefined
+      || (typeof despesa.cor === 'string' && corCategoriaValida(despesa.cor)))
+    && centavosNaoNegativos(despesa.centavos);
+}
+
+/**
+ * Confere uma próxima conta pendente (RF-060.8).
+ *
+ * Só receita/despesa (transferência e ajuste ficam fora do contrato), `valorCentavos` positivo até o
+ * teto, `moeda` ISO de 2 casas, `data` civil e `contaId`/`categoriaId` positivos quando presentes. Os
+ * nomes e ids opcionais aceitam `null` explícito **ou** chave ausente (`§8.2`/D262 do web) — a tela cai
+ * no fallback e nunca monta filtro com valor vazio.
+ */
+function proximaContaValida(item: unknown): item is ProximaConta {
+  if (typeof item !== 'object' || item === null) return false;
+  const conta = item as Partial<ProximaConta>;
+  return idPositivo(conta.id)
+    && (conta.tipo === 'RECEITA' || conta.tipo === 'DESPESA')
+    && typeof conta.descricao === 'string'
+    && valorLancamentoValido(conta.valorCentavos)
+    && moedaValida(conta.moeda)
+    && dataApiValida(conta.data)
+    && (conta.contaId === null || conta.contaId === undefined || idPositivo(conta.contaId))
+    && (conta.contaNome === null || conta.contaNome === undefined || typeof conta.contaNome === 'string')
+    && (conta.categoriaId === null || conta.categoriaId === undefined || idPositivo(conta.categoriaId))
+    && (conta.categoriaNome === null || conta.categoriaNome === undefined
+      || typeof conta.categoriaNome === 'string');
+}
+
+/** Normaliza os opcionais da próxima conta para `null` (o tipo do app não tem `undefined`). */
+function normalizarProximaConta(item: ProximaConta): ProximaConta {
+  return {
+    id: item.id,
+    tipo: item.tipo,
+    descricao: item.descricao,
+    valorCentavos: item.valorCentavos,
+    moeda: item.moeda,
+    data: item.data,
+    contaId: item.contaId ?? null,
+    contaNome: item.contaNome ?? null,
+    categoriaId: item.categoriaId ?? null,
+    categoriaNome: item.categoriaNome ?? null,
+  };
+}
+
+/**
+ * Lê o corpo de `GET /api/financas/resumo` (spec F1-T08 §8.1) e **recusa a resposta inteira** fora do
+ * contrato.
+ *
+ * Valida o envelope (`hoje`/`mesInicio`/`mesFim` de calendário, `moeda` ISO de 2 casas, os seis `*Centavos`
+ * como inteiros seguros — negativos aceitos no saldo/previsto/resultado e recusados nas somas do mês e nas
+ * categorias —, as duas listas e os tetos de 10/1.000) e cada item. Qualquer desvio vira o erro genérico com
+ * "Tentar novamente" na tela, em vez de exibir meia página com valor inventado. Nenhum número é somado,
+ * subtraído ou recalculado aqui: `resultadoMesCentavos` e todos os centavos são lidos **do corpo**.
+ */
+export function lerResumo(body: unknown): ResumoFinanceiro {
+  if (typeof body !== 'object' || body === null) {
+    throw new Error('Resposta inesperada do servidor.');
+  }
+  const resumo = body as Partial<ResumoFinanceiro>;
+  const hoje = resumo.hoje;
+  const mesInicio = resumo.mesInicio;
+  const mesFim = resumo.mesFim;
+  const moeda = resumo.moeda;
+  const despesas = resumo.despesasPorCategoria;
+  const proximas = resumo.proximasContas;
+  if (typeof hoje !== 'string' || !dataApiValida(hoje)
+    || typeof mesInicio !== 'string' || !dataApiValida(mesInicio)
+    || typeof mesFim !== 'string' || !dataApiValida(mesFim)
+    || typeof moeda !== 'string' || !moedaValida(moeda)
+    || !centavosSeguros(resumo.saldoTotalCentavos)
+    || !centavosSeguros(resumo.saldoArquivadasCentavos)
+    || !centavosSeguros(resumo.saldoPrevistoFimMesCentavos)
+    || !centavosNaoNegativos(resumo.receitasMesCentavos)
+    || !centavosNaoNegativos(resumo.despesasMesCentavos)
+    || !centavosSeguros(resumo.resultadoMesCentavos)
+    || !Array.isArray(despesas) || despesas.length > MAX_DESPESAS_POR_CATEGORIA
+    || !despesas.every(despesaPorCategoriaValida)
+    || !Array.isArray(proximas) || proximas.length > MAX_PROXIMAS_CONTAS
+    || !proximas.every(proximaContaValida)) {
+    throw new Error('Resposta inesperada do servidor.');
+  }
+  return {
+    hoje,
+    mesInicio,
+    mesFim,
+    moeda,
+    saldoTotalCentavos: resumo.saldoTotalCentavos,
+    saldoArquivadasCentavos: resumo.saldoArquivadasCentavos,
+    saldoPrevistoFimMesCentavos: resumo.saldoPrevistoFimMesCentavos,
+    receitasMesCentavos: resumo.receitasMesCentavos,
+    despesasMesCentavos: resumo.despesasMesCentavos,
+    resultadoMesCentavos: resumo.resultadoMesCentavos,
+    despesasPorCategoria: despesas.map(item => ({
+      categoriaId: item.categoriaId,
+      nome: item.nome,
+      cor: item.cor ?? null,
+      centavos: item.centavos,
+    })),
+    proximasContas: proximas.map(normalizarProximaConta),
+  };
+}
+
+/**
+ * `GET /api/financas/resumo` — leitura pura do dashboard no "hoje" do espaço (RN-080).
+ *
+ * Sem query, corpo, `Idempotency-Key`, `versao` ou `Location`: a rota não aceita parâmetros e o servidor
+ * deriva o espaço da sessão (nenhum id de espaço/usuário/data vai no request). O cliente só formata os
+ * centavos/datas; o realizado, o previsto, os fluxos, o resultado e o agrupamento por raiz chegam prontos
+ * (ADR-0003/RN-015/D243).
+ */
+export function resumo(server: string, token: string): Promise<ResumoFinanceiro> {
+  return request<unknown>(server, RESUMO, {}, token).then(lerResumo);
 }

@@ -1290,3 +1290,92 @@
 - **Evidência:** `npm run verify` **full verde** em 2026-12-01 — **43 suítes / 527 testes**, typecheck, lint e
   export Web/iOS/Android; sem dependência nova e sem arquivo do web editado.
 - **Motivo:** cada achado tem prova observável; a contagem sobe só com comportamento novo.
+
+## F1-T08-mobile (2026-12-01) — resumo/dashboard na aba Resumo
+
+### D102 — A aba Resumo deixa de ser placeholder; mesma rota e mesma aba
+- **Contexto:** `app/(main)/financas/resumo.tsx` era `FinancasPlaceholder` e a F1-T08 é a tarefa que preenche a tela.
+  Trocar a aba inicial, criar sexta aba ou rota nova mudaria a navegação existente (ADR-0003).
+- **Opções:** (a) dashboard em rota oculta + atalho no Planejar; (b) preencher a aba **Resumo** já existente;
+  (c) mudar `/financas` para abrir Contas.
+- **Escolha:** (b). `resumo.tsx` passa a renderizar `ResumoScreen`; o `_layout` continua com as cinco abas
+  (`Resumo` como `initialRouteName`), Contas/Categorias seguem rotas ocultas e `/financas` continua abrindo Resumo.
+- **Motivo:** é a tela que a RF-060/RF-060.1 descreve e o lugar que o usuário já encontra; não muda o destino do
+  seletor de módulo nem cria deep link. A entrada do módulo em `contas` (D27/D257 do web) não se aplica ao app, que
+  já abre em Resumo desde a casca.
+
+### D103 — `resumo()` sem parâmetros e leitura estrita do §8 (fora do contrato → erro com retry)
+- **Contexto:** a rota não aceita query/corpo e devolve números agregados prontos; uma resposta truncada ou com tipo
+  errado deixaria a tela sem saída (meia página com valor inventado).
+- **Escolha:** `lerResumo` valida `hoje`/`mesInicio`/`mesFim` (calendário real, sem `Date`), `moeda` ISO de 2 casas,
+  os seis `*Centavos` como inteiros seguros — negativos aceitos em `saldoTotal`, `saldoArquivadas`,
+  `saldoPrevistoFimMes` e `resultadoMes`; ≥ 0 em `receitasMes`/`despesasMes` —, `despesasPorCategoria` (id positivo,
+  nome, `cor` `#RRGGBB`/nula, `centavos` ≥ 0) e `proximasContas` (id positivo, `RECEITA`/`DESPESA`, valor > 0 até o
+  teto, moeda ISO, data civil, `contaId`/`categoriaId` positivos ou nulos/omitidos), com os tetos 10/1.000. Os
+  opcionais `null`/omitidos são normalizados para `null`.
+- **Motivo:** é o mesmo rigor de `lerSaldos`/`categoriaValida` e a defesa A4/D260-D262 do web; o erro genérico com
+  "Tentar novamente" é melhor que exibir um número inventado. Diferença consciente: o web aceita cor fora do
+  `#RRGGBB` e cai no neutro, o app trata como **resposta fora do contrato** (erro com retry) para nunca renderizar
+  meia página — a cor crua também nunca é aplicada como estilo (`corDoResumo`).
+
+### D104 — Nenhum cálculo: ativas e previstas no card, arquivadas em bloco separado, resultado literal
+- **Contexto:** ADR-0003/RN-001/RN-015 e a D243 do web: o dashboard exibe os blocos como vieram e **não** soma
+  ativas + arquivadas; o `resultadoMesCentavos` pode ser negativo e não é recalculado.
+- **Escolha:** card "Quanto você tem hoje" com `saldoTotalCentavos` e `saldoPrevistoFimMesCentavos` (realizado de
+  hoje, só ativas) e, **separado por divisor**, `saldoArquivadasCentavos` com a frase "bloco separado, fora do
+  total" e a nota da RN-015; "Receitas e despesas do mês" mostra `receitasMesCentavos`, `despesasMesCentavos` e
+  `resultadoMesCentavos` literais (negativo em `danger`, zero neutro); despesas por categoria raiz na ordem do
+  servidor com a cor validada; próximas contas com data, tipo, descrição, conta, categoria e valor com o sinal de
+  **exibição** do tipo (RN-012), na ordem do servidor.
+- **Motivo:** a prova em teste usa fixture incoerente (totais que não fecham e resultado diferente de receitas −
+  despesas) e continua exibindo o que veio; qualquer soma no cliente apareceria como número novo na tela.
+
+### D105 — Links abrem a aba Lançamentos **sem filtro**; filtro por item fica como pendência
+- **Contexto:** o web linka para a lista filtrada (`de`/`ate`/`tipo`/`categoriaId` e dia/tipo/conta/categoria). No
+  app, `LancamentosScreen` não lê `useLocalSearchParams`/query — os filtros vivem no estado da tela e o texto de
+  busca nunca vai para URL (F1-T06).
+- **Opções:** (a) inventar deep link/params e alterar a tela de Lançamentos nesta tarefa; (b) navegar para
+  `/financas/lancamentos` sem filtro e registrar a pendência; (c) não oferecer link.
+- **Escolha:** (b). O mês e cada categoria têm um link acessível que chama `router.push('/financas/lancamentos')`;
+  as próximas contas são **apenas exibidas** (sem navegação). A tela informa que os links abrem a lista completa e a
+  pendência está registrada no `PROGRESS.md`/PR para uma tarefa que possa aceitar filtros na aba Lançamentos.
+- **Motivo:** o escopo proíbe mudar a navegação existente e o texto de busca/filtros não pode virar URL sem decisão;
+  prometer filtro inexistente seria placeholder silencioso.
+
+### D106 — Estados, 401, acessibilidade e storage zero
+- **Escolha:** carga com `LoadingSkeleton` ("Carregando resumo…"), erro com `ErrorState` + "Tentar novamente",
+  401 chama `expire` (mesmo fluxo das telas anteriores) e nenhuma escrita/dado em `AsyncStorage`/`SecureStore`.
+  "Atualizar" e pull-to-refresh usam uma geração (`geracao`) que descarta resposta antiga/fora de ordem; troca de
+  sessão zera o resumo. Valores com `fontVariant: ['tabular-nums']`, região viva (`accessibilityLiveRegion`) no
+  bloco de números, erro com `role=alert`, links com `accessibilityRole="link"` + nome acessível próprio e alvos de
+  44 px (links) / 48 px (`tokens.touch` no "Atualizar").
+- **Motivo:** mesmos padrões de Contas/Saldos (D65–D69), com a prova de descarte por geração e do 401 na carga.
+
+### D107 — Testes existentes da aba foram atualizados, não enfraquecidos
+- **Contexto:** `tests/financas.test.tsx` esperava "Resumo chega em breve" (placeholder) e o botão "Voltar para
+  Tarefas", que existia só na casca.
+- **Escolha:** as esperas passam a ser o texto estável do dashboard ("Quanto você tem hoje"); o `mockFetch` responde
+  `/api/financas/resumo` com corpo vazio válido; o caso de voltar para Tarefas usa o **seletor de módulo** (presente
+  em todas as telas reais) no lugar do botão do placeholder; a asserção do RC-06 vira "a única chamada financeira ao
+  abrir é `/api/financas/resumo`, sem query". As asserções de cinco abas, preferência local e deep links com a flag
+  desligada continuam.
+- **Motivo:** a mudança de tela torna o texto antigo inválido; nenhuma verificação de navegação/flag foi removida e a
+  nova asserção cobre mais (rota exata consumida).
+
+### D108 — Threat model: evidência sem promoção de status
+- **Escolha:** `THREAT-MODEL-MOBILE.md` registra a leitura pura do resumo (401 na carga → `expire`, storage zero,
+  request sem `espacoId`/`usuarioId`/parâmetros) e amplia **M5/SM8/RA8** aos saldos do mês, arquivadas, previsto,
+  resultado, categorias e próximas contas (valor/descrição/conta/categoria), **sem** mudar decisão (aceito) ou
+  severidade (média); M1/M2/M3 recebem a nova tela na evidência e M4 continua `Mitigado` (a rota é somente leitura).
+- **Motivo:** a tela exibe mais dinheiro na captura de tela; nenhum controle novo (screenshot, cache HTTP) foi
+  implementado, então não há prova para promover nada.
+
+### D109 — Evidência e pendências
+- **Evidência:** `npm run verify` **full verde** em 2026-12-01 — **46 suítes / 554 testes** (527 da F1-T07 + 27
+  novos: 9 de serviço, 5 de domínio, 13 da tela), typecheck, lint e export Web/iOS/Android. Nenhum teste existente
+  removido/desativado; sem dependência nova, sem arquivo do web editado e sem mudança em `package.json`/`app.json`.
+- **Pendências:** filtros por categoria/mês/dia/tipo nos links (D105); validação visual/leitor de tela em aparelho
+  físico; p95/consulta única/`REPEATABLE READ` e teto `2^53-1` seguem com a F1-T10/owner; cache HTTP, 401 dos
+  providers, backup do token e chave sem Web Crypto seguem com F1-T10-mobile/3.4/LGPD. A flag
+  `app.modulos.financas.habilitado` continua desligada em produção até o fechamento da fase (F1-T09/T10).
+- **Motivo:** a entrega tem prova observável e o que não foi feito está explícito.

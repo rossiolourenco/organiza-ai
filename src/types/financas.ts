@@ -407,3 +407,64 @@ export interface SaldosConsulta {
   data?: string | null;
   incluirArquivadas?: boolean;
 }
+
+/* --------------------------------- resumo --------------------------------- */
+
+/**
+ * Despesa do mês agrupada pela categoria raiz (`despesasPorCategoria[]`, RN-060/RN-070).
+ *
+ * `centavos` é a soma da raiz **e** das filhas no mês, na moeda do resumo; chega calculada do servidor
+ * (ADR-0003). `cor` é `#RRGGBB` da raiz ou nula quando a categoria não tem cor — a tela só aplica o
+ * valor quando passa na validação do contrato (nunca a string crua como estilo).
+ */
+export interface DespesaPorCategoria {
+  categoriaId: number;
+  nome: string;
+  cor: string | null;
+  centavos: number;
+}
+
+/**
+ * Lançamento pendente futuro listado em `proximasContas[]` (limite 10, `data asc, id asc`).
+ *
+ * É um lançamento de receita/despesa com `pagoEm` nulo e `data >= hoje`, não a entidade de contas a
+ * pagar/lembretes da F2-T09. `contaId`/`categoriaId` e os nomes podem vir nulos (ou omitidos) no DTO; a
+ * tela trata os dois casos sem gerar filtro/valor inventado. O sinal de exibição vem do `tipo`.
+ */
+export interface ProximaConta {
+  id: number;
+  tipo: TipoLancamentoComum;
+  descricao: string;
+  valorCentavos: number;
+  moeda: string;
+  data: string;
+  contaId: number | null;
+  contaNome: string | null;
+  categoriaId: number | null;
+  categoriaNome: string | null;
+}
+
+/**
+ * Resposta de `GET /api/financas/resumo` (spec F1-T08 §8).
+ *
+ * `saldoTotalCentavos` é o realizado de hoje das contas **ativas** (RN-010/RN-015); as arquivadas
+ * aparecem em `saldoArquivadasCentavos`, **fora** do total (RN-015/D243). `saldoPrevistoFimMesCentavos` é
+ * o previsto no fim do mês civil do `hoje` (RN-011). `receitasMesCentavos`/`despesasMesCentavos` são a
+ * competência do mês (pagas e pendentes, só receita/despesa) e `resultadoMesCentavos` = receitas −
+ * despesas, calculado no servidor e podendo ser negativo. Nenhum valor é somado, subtraído ou convertido
+ * no cliente: os campos são exibidos como vieram; a `moeda` do topo vale para todos os `*Centavos`.
+ */
+export interface ResumoFinanceiro {
+  hoje: string;
+  mesInicio: string;
+  mesFim: string;
+  moeda: string;
+  saldoTotalCentavos: number;
+  saldoArquivadasCentavos: number;
+  saldoPrevistoFimMesCentavos: number;
+  receitasMesCentavos: number;
+  despesasMesCentavos: number;
+  resultadoMesCentavos: number;
+  despesasPorCategoria: DespesaPorCategoria[];
+  proximasContas: ProximaConta[];
+}
