@@ -1278,11 +1278,31 @@ describe('LancamentosScreen — revalidação por escrita em outra aba (F1-T09)'
     renderLancamentos();
 
     await screen.findByText('Nenhum lançamento por aqui');
-    act(() => { solicitarFormularioCompleto(); });
+    act(() => { solicitarFormularioCompleto(1); });
     await act(async () => { mockEfeitosFoco[mockEfeitosFoco.length - 1](); });
     await screen.findByText('Novo lançamento');
     expect(screen.getByLabelText('Tipo Despesa').props.accessibilityState)
       .toMatchObject({ selected: true });
     expect(screen.getByLabelText('Descrição').props.value).toBe('');
+  });
+
+  it('não sobrescreve formulário aberto nem seleção em voo quando o rápido pede o formulário completo', async () => {
+    comModulos(leituras());
+    renderLancamentos();
+    await screen.findByText('Almoço');
+
+    fireEvent.press(screen.getByLabelText('Novo'));
+    fireEvent.changeText(screen.getByLabelText('Descrição'), 'Rascunho preservado');
+    act(() => { solicitarFormularioCompleto(1); });
+    await act(async () => { mockEfeitosFoco[mockEfeitosFoco.length - 1](); });
+    expect(screen.getByLabelText('Descrição').props.value).toBe('Rascunho preservado');
+    expect(screen.getByText('Novo lançamento')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Cancelar'));
+    await waitFor(() => expect(screen.queryByText('Novo lançamento')).toBeNull());
+    fireEvent.press(screen.getByLabelText('Selecionar'));
+    act(() => { solicitarFormularioCompleto(1); });
+    await act(async () => { mockEfeitosFoco[mockEfeitosFoco.length - 1](); });
+    expect(screen.queryByText('Novo lançamento')).toBeNull();
   });
 });

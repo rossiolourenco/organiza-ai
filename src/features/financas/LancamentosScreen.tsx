@@ -286,6 +286,7 @@ export default function LancamentosScreen() {
 
   const server = session?.server;
   const token = session?.token;
+  const usuarioId = session?.id ?? null;
 
   const [lancamentos, setLancamentos] = useState<LancamentoFinanceiro[]>([]);
   const [proximoCursor, setProximoCursor] = useState<string | null>(null);
@@ -469,15 +470,15 @@ export default function LancamentosScreen() {
   useEffect(() => { filtrosRef.current = filtros; }, [filtros]);
 
   useFocusEffect(useCallback(() => {
-    // "Usar formulário completo" do rápido: só a intenção de UI é lembrada (nenhum rascunho é transferido).
-    if (consumirSolicitacaoFormularioCompleto()) setPedidoFormularioCompleto(true);
+    // "Usar formulário completo" do rápido: só a intenção de UI do mesmo usuário é lembrada (sem rascunho).
+    if (consumirSolicitacaoFormularioCompleto(usuarioId)) setPedidoFormularioCompleto(true);
     // Escrita feita em outra aba (ex.: lançamento rápido) invalida a lista: recarrega a primeira página
     // com o recorte atual. Sem escrita, o foco não dispara requisição (não há cache de dado financeiro).
     if (revisaoDasFinancas() !== revisaoVista.current) {
       revisaoVista.current = revisaoDasFinancas();
       void carregarRef.current(filtrosRef.current, { preservarMensagem: true });
     }
-  }, []));
+  }, [usuarioId]));
 
   useEffect(() => { abrirNovaRef.current = abrirNova; });
 

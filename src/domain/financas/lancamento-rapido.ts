@@ -25,8 +25,11 @@ const VAZIO: PadroesLancamentoRapido = {
 
 let dono: number | null = null;
 let padroes: PadroesLancamentoRapido = VAZIO;
-/** Pedido de UI (sem dado financeiro): a aba Lançamentos deve abrir o formulário completo no próximo foco. */
-let formularioCompletoSolicitado = false;
+/**
+ * Pedido de UI (sem dado financeiro) de abrir o formulário completo. Fica ligado ao **usuário** que pediu: se a
+ * sessão troca antes de a aba consumir, o pedido não vaza para o próximo usuário.
+ */
+let solicitacao: { usuarioId: number | null } | null = null;
 
 function idPositivo(valor: unknown): valor is number {
   return typeof valor === 'number' && Number.isSafeInteger(valor) && valor > 0;
@@ -40,27 +43,32 @@ export function iniciarMemoriaLancamentoRapido(usuarioId: number | null): void {
   if (dono === usuarioId) return;
   dono = usuarioId;
   padroes = VAZIO;
+  if (solicitacao !== null && solicitacao.usuarioId !== usuarioId) solicitacao = null;
 }
 
-/** Esquece a conta/categoria lembradas (401, logout, exclusão de conta). */
+/** Esquece a conta/categoria lembradas e qualquer pedido de formulário (401, logout, exclusão de conta). */
 export function limparMemoriaLancamentoRapido(): void {
   dono = null;
   padroes = VAZIO;
-  formularioCompletoSolicitado = false;
+  solicitacao = null;
 }
 
 /**
  * Pede que a aba Lançamentos abra o **formulário completo** (criação simples em branco, com os quatro tipos) no
- * próximo foco. É intenção de UI em memória — nenhum valor, descrição ou rascunho é transferido (W4).
+ * próximo foco. É intenção de UI em memória — nenhum valor, descrição ou rascunho é transferido (W4). O pedido é
+ * do usuário atual e é descartado se outro usuário consumir/abrir a aba antes.
  */
-export function solicitarFormularioCompleto(): void {
-  formularioCompletoSolicitado = true;
+export function solicitarFormularioCompleto(usuarioId: number | null): void {
+  solicitacao = { usuarioId };
 }
 
-/** Consome (uma vez) o pedido de abrir o formulário completo; a aba Lançamentos chama no foco. */
-export function consumirSolicitacaoFormularioCompleto(): boolean {
-  const solicitado = formularioCompletoSolicitado;
-  formularioCompletoSolicitado = false;
+/**
+ * Consome (uma vez) o pedido de abrir o formulário completo. A aba Lançamentos chama no foco com o usuário da
+ * sessão; um pedido de outro usuário nunca é aplicado.
+ */
+export function consumirSolicitacaoFormularioCompleto(usuarioId: number | null): boolean {
+  const solicitado = solicitacao !== null && solicitacao.usuarioId === usuarioId;
+  solicitacao = null;
   return solicitado;
 }
 

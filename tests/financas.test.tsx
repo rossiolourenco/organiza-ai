@@ -283,3 +283,11 @@ test('aba + abre o lançamento rápido com despesa, hoje e pendente (F1-T09)', a
     .toMatchObject({ checked: false });
   expect(screen.queryByText(/chega em breve/)).toBeNull();
 }, 15000);
+
+test('deep link /financas/novoLancamento com a flag desligada volta para o Início', async () => {
+  mockFetch(false);
+  const navigation = renderRouter(routes, { initialUrl: '/financas/novoLancamento' });
+  await screen.findByText('Seu dia, com mais intenção.');
+  expect(navigation.getPathname()).toBe('/home');
+  expect(screen.queryByText('Novo lançamento')).toBeNull();
+}, 15000);

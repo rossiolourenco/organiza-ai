@@ -5,8 +5,9 @@ import { useModulo } from '../../state/ModuloProvider';
 import { ModuloSeletor } from './ModuloSeletor';
 
 /**
- * Casca honesta de Finanças (RF-04): sem dado fictício e sem chamada a `/api/financas/**`.
- * As telas de negócio chegam a partir da Fase 1.
+ * LEGADO (F1-T09): a última tela que usava este placeholder (a aba "+") foi preenchida pelo lançamento rápido e
+ * não há mais imports deste componente (`grep`). A remoção física do arquivo não é permitida no ambiente do
+ * executor; a limpeza fica como pendência da F1-T10. **Nenhum uso novo.**
  */
 export function FinancasPlaceholder({ title, detail }: { title: string; detail: string }) {
   const router = useRouter();

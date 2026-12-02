@@ -1,28 +1,34 @@
 import React from 'react';
-import { TextInput } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import LancamentoRapidoScreen from '../src/features/financas/LancamentoRapidoScreen';
-import { AuthProvider } from '../src/state/AuthProvider';
+import { Button } from '../src/components/ui';
+import { AuthProvider, useAuth } from '../src/state/AuthProvider';
 import { ModuloProvider } from '../src/state/ModuloProvider';
 import { ThemeProvider } from '../src/theme/ThemeProvider';
 import { sessionStorage } from '../src/services/sessionStorage';
 import { dataHojeApi, formatarDataApi } from '../src/domain/financas/data';
 import {
-  consumirSolicitacaoFormularioCompleto, iniciarMemoriaLancamentoRapido,
-  lembrarPadroesLancamentoRapido, limparMemoriaLancamentoRapido,
+  categoriaPadraoLancamentoRapido, consumirSolicitacaoFormularioCompleto,
+  contaPadraoLancamentoRapido, iniciarMemoriaLancamentoRapido, lembrarPadroesLancamentoRapido,
+  limparMemoriaLancamentoRapido, solicitarFormularioCompleto,
 } from '../src/domain/financas/lancamento-rapido';
+import { revisaoDasFinancas } from '../src/domain/financas/revalidacao';
 import { CategoriaFinanceira, ContaFinanceira, LancamentoFinanceiro } from '../src/types/financas';
 
 const mockRouter = {
   push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true,
 };
+const mockEfeitosFoco: (() => void | (() => void))[] = [];
 
 jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   usePathname: () => '/financas/novoLancamento',
+  // A aba revalida contas/categorias no foco; o teste dispara o efeito manualmente.
+  useFocusEffect: (effect: () => void | (() => void)) => { mockEfeitosFoco.push(effect); },
 }));
 
 jest.mock('../src/services/sessionStorage', () => ({
@@ -49,6 +55,7 @@ beforeEach(async () => {
   mockRouter.push.mockClear();
   mockRouter.replace.mockClear();
   mockRouter.back.mockClear();
+  mockEfeitosFoco.length = 0;
   jest.mocked(sessionStorage.read).mockResolvedValue(usuario);
   jest.mocked(sessionStorage.write).mockResolvedValue(undefined);
   limparMemoriaLancamentoRapido();
@@ -124,6 +131,8 @@ const contaAntiga = conta({ id: 14, nome: 'Conta antiga', arquivada: true,
 const alimentacao = categoria({ id: 2, nome: 'Alimentação', categoriaPaiId: null });
 const restaurante = categoria({ id: 34, nome: 'Restaurante' });
 const salario = categoria({ id: 36, nome: 'Salário', natureza: 'RECEITA', categoriaPaiId: null });
+const mercadoAntigo = categoria({ id: 35, nome: 'Mercado antigo', arquivada: true,
+  arquivadoEm: '2026-12-01T10:00:00Z' });
 
 function comModulos(handler: (url: string, options: RequestInit) => Promise<unknown>) {
   fetchMock.mockImplementation((url: string, options: RequestInit) => {
@@ -173,6 +182,21 @@ function renderRapido() {
   );
 }
 
+function renderSonda() {
+  return render(
+    <SafeAreaProvider initialMetrics={{
+      frame: { x: 0, y: 0, width: 390, height: 844 },
+      insets: { top: 0, left: 0, right: 0, bottom: 0 },
+    }}>
+      <ThemeProvider>
+        <AuthProvider>
+          <SondaDeSessao />
+        </AuthProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>,
+  );
+}
+
 function digitarDescricao(texto: string) {
   fireEvent.changeText(screen.getByLabelText('Descrição'), texto);
 }
@@ -185,6 +209,16 @@ function digitarValor(texto: string) {
 function lembrarPadroesDeTeste() {
   iniciarMemoriaLancamentoRapido(1);
   lembrarPadroesLancamentoRapido(12, 'DESPESA', 34);
+}
+
+/** Sonda mínima do `AuthProvider` para provar que logout/expiração limpam a memória do rápido. */
+function SondaDeSessao() {
+  const { session, expire, clear } = useAuth();
+  return <View>
+    <Text>{session ? 'com sessão' : 'sem sessão'}</Text>
+    <Button title="Expirar sessão" onPress={() => expire('test-token')} />
+    <Button title="Limpar sessão" onPress={() => { void clear(); }} />
+  </View>;
 }
 
 describe('LancamentoRapidoScreen — padrões e memória', () => {
@@ -241,9 +275,12 @@ describe('LancamentoRapidoScreen — padrões e memória', () => {
   });
 
   it('usa a única conta ativa como fallback e nunca oferece conta/categoria arquivada', async () => {
+    iniciarMemoriaLancamentoRapido(1);
+    // Padrões lembrados que ficaram arquivados são descartados (não viram seleção nem "única conta ativa").
+    lembrarPadroesLancamentoRapido(14, 'DESPESA', 35);
     comModulos(leituras({
       contas: [corrente, contaAntiga],
-      categorias: [alimentacao, restaurante],
+      categorias: [alimentacao, restaurante, mercadoAntigo],
     }));
     renderRapido();
 
@@ -251,7 +288,46 @@ describe('LancamentoRapidoScreen — padrões e memória', () => {
     expect(screen.getByLabelText('Conta Conta corrente').props.accessibilityState)
       .toMatchObject({ selected: true });
     expect(screen.queryByLabelText('Conta Conta antiga')).toBeNull();
+    // A categoria arquivada existe na fixture, mas não é oferecida nem reaplicada da memória.
     expect(screen.queryByLabelText('Categoria Mercado antigo')).toBeNull();
+    expect(screen.getByLabelText('Categoria Alimentação › Restaurante').props.accessibilityState)
+      .toMatchObject({ selected: false });
+  });
+
+  it('recarrega contas/categorias no foco sem apagar o rascunho nem a seleção válida', async () => {
+    iniciarMemoriaLancamentoRapido(1);
+    lembrarPadroesLancamentoRapido(12, 'DESPESA', 34);
+    let contasAtuais: ContaFinanceira[] = [];
+    let categoriasAtuais: CategoriaFinanceira[] = [];
+    comModulos(async (url) => {
+      if (url.endsWith('/api/financas/contas?incluirArquivadas=false')) return resposta(contasAtuais);
+      if (url.endsWith('/api/financas/categorias?incluirArquivadas=false')) {
+        return resposta(categoriasAtuais);
+      }
+      return resposta([]);
+    });
+    renderRapido();
+
+    await screen.findByText('Novo lançamento');
+    expect(screen.getByText(/Nenhuma conta ativa/)).toBeTruthy();
+    digitarDescricao('Almoço');
+    digitarValor('42,90');
+
+    // "Outra tela" (Planejar) criou a conta/categoria; ao voltar o foco, a aba revalida as listas.
+    contasAtuais = [corrente, carteira];
+    categoriasAtuais = [alimentacao, restaurante];
+    const efeito = mockEfeitosFoco[mockEfeitosFoco.length - 1];
+    act(() => { efeito(); });
+    await act(async () => { efeito(); });
+    await screen.findByLabelText('Conta Conta corrente');
+
+    // O rascunho continua e a memória (12/34), agora válida, é selecionada.
+    expect(screen.getByLabelText('Descrição').props.value).toBe('Almoço');
+    expect(screen.getByLabelText('Valor do lançamento').props.value).toBe('R$ 42,90');
+    expect(screen.getByLabelText('Conta Conta corrente').props.accessibilityState)
+      .toMatchObject({ selected: true });
+    expect(screen.getByLabelText('Categoria Alimentação › Restaurante').props.accessibilityState)
+      .toMatchObject({ selected: true });
   });
 
   it('não envia nada e destaca os campos quando a descrição/valor/categoria faltam', async () => {
@@ -330,6 +406,30 @@ describe('LancamentoRapidoScreen — escrita', () => {
     await screen.findByText('Lançamento criado.');
   });
 
+  it('salva como pago com pagoEm de hoje quando "Já foi pago" é ligado', async () => {
+    const envio: { corpo?: Record<string, unknown> } = {};
+    lembrarPadroesDeTeste();
+    comEscrita(async (_url, options) => {
+      if (options.method === 'POST') {
+        envio.corpo = JSON.parse(String(options.body)) as Record<string, unknown>;
+        return resposta(lancamento({ pagoEm: dataHojeApi() }), 201);
+      }
+      return resposta([]);
+    });
+    renderRapido();
+
+    await screen.findByText('Novo lançamento');
+    digitarDescricao('Almoço');
+    digitarValor('42,90');
+    fireEvent.press(screen.getByLabelText('Já foi pago'));
+    expect(screen.getByText(`Pago em ${formatarDataApi(dataHojeApi())}`)).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Salvar lançamento'));
+    await waitFor(() => expect(envio.corpo).toBeTruthy());
+    expect(envio.corpo?.pagoEm).toBe(dataHojeApi());
+    await screen.findByText('Lançamento criado.');
+  });
+
   it('reusa a chave na retentativa do mesmo payload e renova depois do sucesso', async () => {
     const chaves: (string | undefined)[] = [];
     let falhar = true;
@@ -385,6 +485,40 @@ describe('LancamentoRapidoScreen — escrita', () => {
     await screen.findByText('A descrição já está em uso.');
     expect(screen.getByText('Confira os dados informados e tente novamente.')).toBeTruthy();
     expect(screen.getByLabelText('Descrição').props.value).toBe('Almoço');
+  });
+
+  it('renova a chave no 422 CHAVE_IDEMPOTENCIA_REUTILIZADA e mantém o formulário', async () => {
+    const chaves: (string | undefined)[] = [];
+    let falhar = true;
+    lembrarPadroesDeTeste();
+    comEscrita(async (_url, options) => {
+      if (options.method === 'POST') {
+        chaves.push((options.headers as Record<string, string>)['Idempotency-Key']);
+        if (falhar) {
+          falhar = false;
+          return resposta({
+            code: 'CHAVE_IDEMPOTENCIA_REUTILIZADA', message: 'Conteúdo diferente.',
+          }, 422);
+        }
+        return resposta(lancamento(), 201);
+      }
+      return resposta([]);
+    });
+    renderRapido();
+
+    await screen.findByText('Novo lançamento');
+    digitarDescricao('Almoço');
+    digitarValor('42,90');
+    fireEvent.press(screen.getByLabelText('Salvar lançamento'));
+
+    await screen.findByText(
+      'Esta ação já foi enviada com outros dados. Recarregue a lista e tente novamente.');
+    expect(screen.getByLabelText('Descrição').props.value).toBe('Almoço');
+
+    fireEvent.press(screen.getByLabelText('Salvar lançamento'));
+    await screen.findByText('Lançamento criado.');
+    expect(chaves).toHaveLength(2);
+    expect(chaves[1]).not.toBe(chaves[0]);
   });
 
   it('exibe 409, 404 e 413 pela Problem Details sem apagar o que foi digitado', async () => {
@@ -501,19 +635,23 @@ describe('LancamentoRapidoScreen — escrita', () => {
 });
 
 describe('LancamentoRapidoScreen — pós-salvamento e navegação', () => {
-  it('mostra "Ver lançamentos", limpa o formulário mantendo conta/categoria e navega', async () => {
+  it('mostra "Ver lançamentos", limpa o formulário mantendo conta/categoria e refoca a descrição', async () => {
     lembrarPadroesDeTeste();
     comEscrita(async (_url, options) => (options.method === 'POST'
       ? resposta(lancamento(), 201)
       : resposta([])));
+    const revisaoAntes = revisaoDasFinancas();
     renderRapido();
 
     await screen.findByText('Novo lançamento');
     digitarDescricao('Almoço');
     digitarValor('42,90');
+    const campoAntes = screen.getByLabelText('Descrição');
     fireEvent.press(screen.getByLabelText('Salvar lançamento'));
 
     await screen.findByText('Lançamento criado.');
+    // O post salva marcou a revisão que lista/resumo usam no foco (sem chamada manual no teste).
+    expect(revisaoDasFinancas()).toBe(revisaoAntes + 1);
     expect(screen.getByLabelText('Ver lançamentos')).toBeTruthy();
     expect(screen.getByLabelText('Descrição').props.value).toBe('');
     expect(screen.getByLabelText('Valor do lançamento').props.value).toBe('');
@@ -527,6 +665,12 @@ describe('LancamentoRapidoScreen — pós-salvamento e navegação', () => {
       .toMatchObject({ selected: true });
     expect(screen.getByLabelText('Categoria Alimentação › Restaurante').props.accessibilityState)
       .toMatchObject({ selected: true });
+
+    // O refoco acontece no render seguinte ao envio: o campo é remontado com `autoFocus`, já editável.
+    const campoDepois = screen.getByLabelText('Descrição');
+    expect(campoDepois).not.toBe(campoAntes);
+    expect(campoDepois.props.autoFocus).toBe(true);
+    expect(campoDepois.props.editable).toBe(true);
 
     fireEvent.press(screen.getByLabelText('Ver lançamentos'));
     expect(mockRouter.push).toHaveBeenCalledWith('/financas/lancamentos');
@@ -548,7 +692,31 @@ describe('LancamentoRapidoScreen — pós-salvamento e navegação', () => {
     expect(mockRouter.push.mock.calls[0]).toHaveLength(1);
     expect(posts).toBe(0);
     // Só a intenção de UI foi registrada (e uma vez); nada do rascunho saiu da tela.
-    expect(consumirSolicitacaoFormularioCompleto()).toBe(true);
-    expect(consumirSolicitacaoFormularioCompleto()).toBe(false);
+    expect(consumirSolicitacaoFormularioCompleto(1)).toBe(true);
+    expect(consumirSolicitacaoFormularioCompleto(1)).toBe(false);
+  });
+});
+
+describe('LancamentoRapidoScreen — sessão', () => {
+  it('logout/expiração limpam a memória e o pedido de formulário do rápido', async () => {
+    iniciarMemoriaLancamentoRapido(1);
+    lembrarPadroesLancamentoRapido(12, 'DESPESA', 34);
+    solicitarFormularioCompleto(1);
+    renderSonda();
+    await screen.findByText('com sessão');
+
+    fireEvent.press(screen.getByLabelText('Expirar sessão'));
+    await screen.findByText('sem sessão');
+    expect(contaPadraoLancamentoRapido([corrente, carteira])).toBeNull();
+    expect(categoriaPadraoLancamentoRapido([alimentacao, restaurante], 'DESPESA')).toBeNull();
+    expect(consumirSolicitacaoFormularioCompleto(1)).toBe(false);
+
+    iniciarMemoriaLancamentoRapido(1);
+    lembrarPadroesLancamentoRapido(13, 'RECEITA', 36);
+    solicitarFormularioCompleto(1);
+    fireEvent.press(screen.getByLabelText('Limpar sessão'));
+    expect(contaPadraoLancamentoRapido([corrente, carteira])).toBeNull();
+    expect(categoriaPadraoLancamentoRapido([salario], 'RECEITA')).toBeNull();
+    expect(consumirSolicitacaoFormularioCompleto(1)).toBe(false);
   });
 });

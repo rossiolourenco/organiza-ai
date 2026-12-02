@@ -56,6 +56,7 @@ _Última atualização: 2026-12-01_
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-02 | F1-T09-mobile (rodada 1): a aba "+" **revalida contas/categorias no foco** (preserva rascunho e seleção válida; cobre a primeira conta criada em Planejar), a memória do rápido é **limpa no logout/expire do `AuthProvider`** e o pedido de "formulário completo" é **por usuário**; `criarLancamento`/`atualizarLancamento` passam por `corpoDoLancamento` (allowlist do contrato antes do `fetch`), o refoco da descrição acontece no render seguinte (campo remontado com `autoFocus`, já editável), o feedback de sucesso vira `role=alert` + região viva e `contaValida`/`categoriaValida` endurecem o nome (80/60, sem `U+202E`). Testes de `pagoEm`, 422 `CHAVE_IDEMPOTENCIA_REUTILIZADA`, revisão no sucesso, guarda do D117, categoria arquivada na fixture e deep link da aba com a flag desligada. `FinancasPlaceholder` sem imports vira legado (remoção na F1-T10). Gate **48 suítes / 590 testes** | `docs/auto/DECISOES-F1.md` (D120–D124) |
 | 2026-12-01 | F1-T09-mobile: a aba **"+"** deixa o placeholder e vira o **lançamento rápido** (`LancamentoRapidoScreen`) com tipo só Receita/Despesa, descrição com foco, valor (`CampoDinheiro`), data editável (`dataHojeApi`), conta/categoria lembradas **só em memória** por usuário (ativas e da natureza; fallback para a única conta ativa) e `pagoEm` nulo. Escrita reusa `criarLancamento` com `Idempotency-Key` por sessão do formulário, trava de duplo envio, campos bloqueados, `errors[]`, 409/404/422/429 (`Retry-After`)/413 e 401 (limpa memória/chave/formulário → `expire`); "Usar formulário completo" registra só uma intenção de UI em memória e abre a criação em branco na aba Lançamentos (o rascunho não é transferido nem persistido). Lista e Resumo revalidam no foco por uma revisão em memória (sem cache). Gate **48 suítes / 582 testes** | `docs/auto/DECISOES-F1.md` (D114–D119), spec `F1-T09` §9/§12 |
 | 2026-12-01 | F1-T08-mobile (rodada 1): link do mês vira **"Ver todos os lançamentos"** (não aplica filtro); "Atualizar"/pull mantêm o **último resumo válido** na tela e o skeleton só aparece sem dados (geração descarta resposta antiga); provas de `R$ 300,00`/`R$ 120,00` e da ordem/valores de `despesasPorCategoria`; `lerResumo` endurece `nome`/`descricao`/`contaNome`/`categoriaNome` com a regra da borda (controles/invisíveis/bidi/`<`/`>`, 80/200 — D110) e exige `moeda` do item = envelope (D111); teto defensivo de 1.000 documentado (D112). Gate **46 suítes / 558 testes** | `docs/auto/DECISOES-F1.md` (D110–D113), spec `F1-T08` §8 |
 | 2026-12-01 | F1-T08-mobile: a aba **Resumo** deixa de ser placeholder e consome `GET /api/financas/resumo` sem query (`lerResumo` estrito, fora do contrato → erro com retry). Card com saldo das contas **ativas** e previsto do fim do mês; **arquivadas em bloco separado e fora do total** (RN-015/D243); receitas/despesas/resultado literais (negativo destacado, sem recálculo); despesas por categoria raiz na ordem do servidor com cor validada; próximas contas só exibidas com sinal do tipo. Links abrem a aba Lançamentos **sem filtro** (a tela não recebe params; pendência registrada). "Atualizar"/pull com geração descartando resposta antiga, 401 no `expire`, storage zero, `tabular-nums`/região viva/links com nome acessível. Testes de `financas.test.tsx` passam a esperar o dashboard e o seletor de módulo no lugar do botão do placeholder. Gate **46 suítes / 554 testes** | `docs/auto/DECISOES-F1.md` (D102–D109), spec `F1-T08` §8/§13, `docs/financas/THREAT-MODEL-MOBILE.md` |
@@ -292,9 +293,22 @@ _Última atualização: 2026-12-01_
   sem cache. `npm run verify` full **verde** (48 suítes / 582 testes, typecheck, lint e export Web/iOS/Android);
   commit local na `fase/F1`, sem push. Nenhum teste existente enfraquecido (mocks de `expo-router` ganharam
   `useFocusEffect`; casos novos em domínio, tela, Lançamentos, Resumo e aba "+").
+- F1-T09-mobile (rodada 1 de revisão/auditoria, 2026-12-02): a aba "+" **revalida contas/categorias no foco**
+  (primeira conta criada em Planejar aparece ao voltar, preservando rascunho e seleção válida); `AuthProvider.clear`/
+  `expire` limpam a memória do rápido e o pedido de "formulário completo" é **por usuário**; `corpoDoLancamento`
+  reduz o corpo de criação/edição ao contrato antes do `fetch`; o refoco da descrição acontece no render seguinte
+  (campo remontado com `autoFocus`, já editável); o feedback de sucesso tem `role=alert` + região viva; e
+  `contaValida`/`categoriaValida` endurecem o nome (80/60, sem `U+202E`). Testes novos de `pagoEm`, 422
+  `CHAVE_IDEMPOTENCIA_REUTILIZADA`, revisão no sucesso, guarda do D117 (formulário/seleção), categoria arquivada na
+  fixture, deep link da aba com a flag desligada e limpeza de sessão. `npm run verify` full **verde** (48 suítes /
+  **590 testes**, typecheck, lint e export Web/iOS/Android); commit de correção na `fase/F1`, sem push.
+- F1-T09-mobile (pendências da rodada 1): revalidar **Contas/saldos** no foco (hoje só lista/Resumo revalidam) fica
+  como pendência do **dono/F1-T10**; `FinancasPlaceholder.tsx` está **sem imports** e vira legado documentado — a
+  remoção física fica para a F1-T10; o rascunho do "+" não sobrevive à troca de módulo/fechar o app (D117).
 - F1-T09-mobile (limitações): o rascunho digitado no "+" **não** é transferido para o formulário completo — não há
-  canal seguro sem storage/URL/global financeiro (W4); ele continua na aba "+" enquanto o app está aberto e a tela
-  explica isso. O rascunho também não sobrevive a fechar o app (memória, como no web). A data padrão é o `hoje` do
+  canal seguro sem storage/URL/global financeiro (W4); ele continua na aba "+" **enquanto a aba está montada** e a
+  tela explica isso. Trocar de módulo (`router.replace('/home')`) ou fechar o app descarta o rascunho (memória, como
+  no web). A data padrão é o `hoje` do
   aparelho (`dataHojeApi`), não o fuso do espaço — mesma decisão/pendência da entrega web (F1-T10/owner).
 - F1-T09-mobile (RA8): a captura de tela/app switcher passa a expor **valor, descrição, conta e categoria do
   lançamento rápido antes de salvar** (inclusive a conta/categoria lembradas); risco segue **aceito** (média), sem
@@ -435,8 +449,11 @@ _Última atualização: 2026-12-01_
 - F1-T09-mobile: entregue em `src/domain/financas/{lancamento-rapido,revalidacao}.ts`,
   `src/features/financas/{LancamentoRapidoScreen,OpcaoCampo,ErroDoCampo}.tsx`,
   `app/(main)/financas/novoLancamento.tsx`, `inputRef` aditivo no `Input` (foco programático) e `useFocusEffect`
-  por revisão em `LancamentosScreen`/`ResumoScreen`. Testes novos em
-  `tests/{lancamento-rapido,lancamento-rapido-dominio}.test.*` (20) + 2 de revalidação/pedido em
-  `lancamentos.test.tsx`, 1 em `resumo.test.tsx` e 1 da aba "+" em `financas.test.tsx`. Gate full verde em
-  2026-12-01: **48 suítes / 582
-  testes**. Decisões D114–D119. Nenhuma dependência nova e nenhum arquivo do web editado.
+  por revisão em `LancamentosScreen`/`ResumoScreen`. A rodada 1 acrescentou a recarga do rápido no foco
+  (`LancamentoRapidoScreen`), a limpeza da memória em `AuthProvider.clear`/`expire`, o `corpoDoLancamento` em
+  `src/services/financas.ts` (allowlist de criação/edição) e o endurecimento de `nome` em contas/categorias. Testes
+  novos em `tests/{lancamento-rapido,lancamento-rapido-dominio}.test.*` (20), 2 de revalidação/pedido em
+  `lancamentos.test.tsx`, 1 em `resumo.test.tsx`, 1 da aba "+" e 1 do deep link com a flag desligada em
+  `financas.test.tsx`, mais os casos de `pagoEm`/422/revisão/sessão (18 na tela) e os de corpo/nome nos serviços.
+  Gate full verde em **2026-12-02**: **48 suítes / 590 testes**. Decisões D114–D124. Nenhuma dependência nova e
+  nenhum arquivo do web editado.

@@ -182,6 +182,46 @@ describe('criarLancamento', () => {
     expect(corpo).not.toHaveProperty('pago');
   });
 
+  it('descarta campos fora do contrato (moeda, pago, versao) antes do fetch', async () => {
+    fetchMock.mockResolvedValue(resposta(lancamento, 201));
+    const comExtras = { ...dados, moeda: 'USD', pago: true, versao: 9 } as LancamentoFinanceiroCriacao;
+    await criarLancamento(SERVER, TOKEN, comExtras, 'chave-1');
+    const corpo = JSON.parse(fetchMock.mock.calls[0][1].body) as Record<string, unknown>;
+    expect(corpo).toEqual(dados);
+    expect(corpo).not.toHaveProperty('moeda');
+    expect(corpo).not.toHaveProperty('pago');
+    expect(corpo).not.toHaveProperty('versao');
+  });
+
+  it('recusa dados fora do contrato antes de chamar a API', () => {
+    const invalidos: unknown[] = [
+      { ...dados, tipo: 'TRANSFERENCIA' },
+      { ...dados, tipo: 'AJUSTE' },
+      { ...dados, descricao: '' },
+      { ...dados, descricao: 'Almoço\u202E' },
+      { ...dados, descricao: 'x'.repeat(201) },
+      { ...dados, valorCentavos: 0 },
+      { ...dados, valorCentavos: -1 },
+      { ...dados, valorCentavos: 42.9 },
+      { ...dados, valorCentavos: 10_000_000_000_001 },
+      { ...dados, data: '2026-02-30' },
+      { ...dados, data: '29/11/2026' },
+      { ...dados, pagoEm: '2026-11-29T15:04:05Z' },
+      { ...dados, contaId: 0 },
+      { ...dados, contaId: 1.5 },
+      { ...dados, categoriaId: -1 },
+      { ...dados, categoriaId: '34' },
+      { ...dados, observacao: '<b>Almoço</b>' },
+      { ...dados, observacao: 'x'.repeat(2001) },
+    ];
+    for (const invalido of invalidos) {
+      expect(() => criarLancamento(
+        SERVER, TOKEN, invalido as LancamentoFinanceiroCriacao, 'chave-1',
+      )).toThrow('Dados do lançamento inválidos.');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('cria pendente com pagoEm nulo e observação nula', async () => {
     fetchMock.mockResolvedValue(resposta({ ...lancamento, pagoEm: null, observacao: null }, 201));
     await criarLancamento(SERVER, TOKEN, { ...dados, pagoEm: null, observacao: null }, 'chave-1');

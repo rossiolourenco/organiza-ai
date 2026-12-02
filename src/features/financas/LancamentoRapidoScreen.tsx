@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   Button, ErrorState, Input, Label, LoadingSkeleton, PremiumCard, Row, Screen, ToggleRow,
 } from '../../components/ui';
@@ -84,6 +84,12 @@ export default function LancamentoRapidoScreen() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [esperaSegundos, setEsperaSegundos] = useState<number | null>(null);
+  /** Recarga no foco em andamento (o formulário/rascunho continua na tela). */
+  const [atualizando, setAtualizando] = useState(false);
+  /** Pedido de refoco na descrição: só age depois que o envio terminou (campo volta a ser editável). */
+  const [refocoPedido, setRefocoPedido] = useState(false);
+  /** Versão do campo de descrição: o refoco remonta o `Input` com `autoFocus` no render seguinte. */
+  const [descricaoVersao, setDescricaoVersao] = useState(0);
 
   const geracao = useRef(0);
   const montado = useRef(true);
@@ -93,6 +99,11 @@ export default function LancamentoRapidoScreen() {
   /** Chave pendente: reusa na retentativa do mesmo payload e renova ao mudar os dados. */
   const chavePendente = useRef<{ chave: string; impressao: string } | null>(null);
   const descricaoRef = useRef<TextInput | null>(null);
+  /** Primeiro foco coincide com a carga inicial; os seguintes revalidam as listas. */
+  const focoInicial = useRef(true);
+  const tipoRef = useRef(tipo);
+  const contasRef = useRef(contas);
+  const categoriasRef = useRef(categorias);
 
   useEffect(() => {
     montado.current = true;
@@ -102,11 +113,25 @@ export default function LancamentoRapidoScreen() {
     };
   }, []);
 
+  useEffect(() => { tipoRef.current = tipo; });
+  useEffect(() => { contasRef.current = contas; }, [contas]);
+  useEffect(() => { categoriasRef.current = categorias; }, [categorias]);
+
+  useEffect(() => {
+    // Refoco só depois de o envio terminar: enquanto `salvando` o campo ainda está `editable={false}`. O campo é
+    // remontado com `autoFocus` no render seguinte (o `focus()` cobre o caso de o ref já estar montado).
+    if (!refocoPedido || salvando) return;
+    setRefocoPedido(false);
+    setDescricaoVersao(versao => versao + 1);
+    descricaoRef.current?.focus();
+  }, [refocoPedido, salvando]);
+
   const carregar = useCallback(async () => {
     if (!server || !token) { setCarregando(false); return; }
     // A memória de conta/categoria é por usuário: o primeiro acesso (ou outro usuário) começa vazio.
     iniciarMemoriaLancamentoRapido(usuarioId);
     const atual = ++geracao.current;
+    setAtualizando(false);
     setCarregando(true);
     setErroCarga(null);
     setErro(null);
@@ -136,6 +161,50 @@ export default function LancamentoRapidoScreen() {
     }
   }, [server, token, usuarioId, expire]);
 
+  /**
+   * Recarrega contas/categorias ao voltar o foco (ex.: a primeira conta foi criada em Planejar) **sem** tocar no
+   * rascunho: descrição/valor/data ficam como estão; conta/categoria continuam selecionadas se ainda existirem e
+   * forem válidas, e só caem nos padrões quando ficaram inválidas (excluídas/arquivadas).
+   */
+  const revalidarNoFoco = useCallback(async () => {
+    if (!server || !token) return;
+    const atual = ++geracao.current;
+    setAtualizando(true);
+    try {
+      const [listaContas, listaCategorias] = await Promise.all([
+        listarContas(server, token),
+        listarCategorias(server, token),
+      ]);
+      if (atual !== geracao.current || !montado.current) return;
+      setContas(listaContas);
+      setCategorias(listaCategorias);
+      setCarregando(false);
+      setErroCarga(null);
+      setContaId(anterior => (anterior !== null
+        && listaContas.some(conta => !conta.arquivada && conta.id === anterior))
+        ? anterior : contaPadraoLancamentoRapido(listaContas));
+      setCategoriaId(anterior => (anterior !== null
+        && listaCategorias.some(categoria => !categoria.arquivada
+          && categoria.natureza === tipoRef.current && categoria.id === anterior))
+        ? anterior : categoriaPadraoLancamentoRapido(listaCategorias, tipoRef.current));
+    } catch (e) {
+      if (atual !== geracao.current || !montado.current) return;
+      if (statusDe(e) === 401) {
+        limparMemoriaLancamentoRapido();
+        if (token) expire(token);
+        return;
+      }
+      const problema = problemaDe(e);
+      if (contasRef.current.length === 0 && categoriasRef.current.length === 0) {
+        setErroCarga(problema.mensagem);
+      } else {
+        setErro(problema.mensagem);
+      }
+    } finally {
+      if (atual === geracao.current && montado.current) setAtualizando(false);
+    }
+  }, [server, token, expire]);
+
   useEffect(() => {
     // Troca/expiração de sessão: descarta rascunho, chave, espera e resposta em voo da sessão anterior (W4).
     geracao.current += 1;
@@ -161,8 +230,21 @@ export default function LancamentoRapidoScreen() {
     setFeedback(null);
     setSalvando(false);
     setEsperaSegundos(null);
+    setAtualizando(false);
+    setRefocoPedido(false);
+    // A carga da nova sessão já cobre as listas; o primeiro foco depois dela não precisa revalidar de novo.
+    focoInicial.current = true;
     void carregar();
   }, [carregar]);
+
+  useFocusEffect(useCallback(() => {
+    // O primeiro foco acontece junto da carga inicial; os seguintes revalidam as listas sem apagar o rascunho.
+    if (focoInicial.current) {
+      focoInicial.current = false;
+      return;
+    }
+    void revalidarNoFoco();
+  }, [revalidarNoFoco]));
 
   const contasDisponiveis = contasParaLancamento(contas, null);
   const categoriasDisponiveis = categoriasParaLancamento(categorias, tipo, null);
@@ -326,7 +408,7 @@ export default function LancamentoRapidoScreen() {
       setCategoriaId(categoriaPadraoLancamentoRapido(categorias, 'DESPESA'));
       setTocados({});
       setMensagem(null);
-      descricaoRef.current?.focus();
+      setRefocoPedido(true);
     } catch (e) {
       const problema = problemaDe(e);
       const status = statusDe(e);
@@ -357,8 +439,8 @@ export default function LancamentoRapidoScreen() {
   }
 
   function usarFormularioCompleto() {
-    // Só a intenção de UI vai na memória; o rascunho não é transferido nem persistido.
-    solicitarFormularioCompleto();
+    // Só a intenção de UI vai na memória (ligada ao usuário); o rascunho não é transferido nem persistido.
+    solicitarFormularioCompleto(usuarioId);
     router.push('/financas/lancamentos');
   }
 
@@ -368,7 +450,7 @@ export default function LancamentoRapidoScreen() {
     subtitle="Registre uma despesa ou receita em poucos segundos."
     headerExtra={<ModuloSeletor />}>
     {feedback ? <PremiumCard tone="primary" style={{ gap: tokens.space.sm }}>
-      <Text accessibilityLiveRegion="polite"
+      <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
         style={{ color: colors.success, fontSize: tokens.font.body, fontWeight: tokens.weight.semibold }}>
         {feedback}
       </Text>
@@ -391,6 +473,9 @@ export default function LancamentoRapidoScreen() {
       {esperaSegundos !== null ? <Label muted size="caption">
         Aguarde {esperaSegundos} segundos antes de tentar novamente.
       </Label> : null}
+      {atualizando ? <View accessibilityLiveRegion="polite">
+        <Label muted size="micro">Atualizando contas e categorias…</Label>
+      </View> : null}
 
       <View accessibilityRole="radiogroup" accessibilityLabel="Tipo do lançamento" style={{ gap: 6 }}>
         <Label size="caption" weight="semibold" muted>Tipo</Label>
@@ -405,7 +490,8 @@ export default function LancamentoRapidoScreen() {
       </View>
 
       <View style={{ gap: 6 }}>
-        <Input label="Descrição" value={descricao} autoFocus inputRef={descricaoRef}
+        <Input label="Descrição" key={`descricao-${descricaoVersao}`} value={descricao} autoFocus
+          inputRef={descricaoRef}
           onChangeText={texto => { setDescricao(texto); limparMensagens(); }}
           onBlur={() => tocar('descricao')} maxLength={DESCRICAO_MAXIMA}
           autoCapitalize="sentences" editable={!camposBloqueados}

@@ -107,15 +107,24 @@ describe('memória do lançamento rápido', () => {
     expect(contaPadraoLancamentoRapido([corrente, carteira])).toBeNull();
     expect(categoriaPadraoLancamentoRapido([salario], 'RECEITA')).toBeNull();
   });
-  it('registra e consome uma vez o pedido de formulário completo, sem dado financeiro', () => {
-    expect(consumirSolicitacaoFormularioCompleto()).toBe(false);
-    solicitarFormularioCompleto();
-    expect(consumirSolicitacaoFormularioCompleto()).toBe(true);
-    expect(consumirSolicitacaoFormularioCompleto()).toBe(false);
+  it('registra e consome uma vez o pedido de formulário completo, sem dado financeiro e por usuário', () => {
+    expect(consumirSolicitacaoFormularioCompleto(1)).toBe(false);
+    solicitarFormularioCompleto(1);
+    // Outro usuário nunca recebe o pedido do anterior, e o pedido é descartado ao ser consumido.
+    expect(consumirSolicitacaoFormularioCompleto(2)).toBe(false);
+    expect(consumirSolicitacaoFormularioCompleto(1)).toBe(false);
 
-    solicitarFormularioCompleto();
+    solicitarFormularioCompleto(1);
+    expect(consumirSolicitacaoFormularioCompleto(1)).toBe(true);
+    expect(consumirSolicitacaoFormularioCompleto(1)).toBe(false);
+
+    solicitarFormularioCompleto(1);
+    iniciarMemoriaLancamentoRapido(2);
+    expect(consumirSolicitacaoFormularioCompleto(2)).toBe(false);
+
+    solicitarFormularioCompleto(1);
     limparMemoriaLancamentoRapido();
-    expect(consumirSolicitacaoFormularioCompleto()).toBe(false);
+    expect(consumirSolicitacaoFormularioCompleto(1)).toBe(false);
   });
 });
 

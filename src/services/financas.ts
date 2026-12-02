@@ -1,12 +1,13 @@
 import { request } from './api';
 import { dataApiValida } from '../domain/financas/data';
-import { nomeTextoValido, tipoContaValido } from '../domain/financas/contas';
+import { nomeContaValido, nomeTextoValido, tipoContaValido } from '../domain/financas/contas';
 import {
   categoriaPaiIdValido, corCategoriaValida, iconeCategoriaValido, naturezaCategoriaValida,
+  nomeCategoriaValido,
 } from '../domain/financas/categorias';
 import {
   descricaoLancamentoValida, observacaoLancamentoValida, pagoEmValido,
-  tipoLancamentoFinanceiroValido, valorLancamentoValido,
+  tipoLancamentoFinanceiroValido, tipoLancamentoValido, valorLancamentoValido,
 } from '../domain/financas/lancamentos';
 import { direcaoAjusteValida } from '../domain/financas/ajustes';
 import { FILTROS_VAZIOS, normalizarTextoBusca } from '../domain/financas/consulta-lancamentos';
@@ -107,7 +108,7 @@ function contaValida(item: unknown): item is ContaFinanceira {
   if (typeof item !== 'object' || item === null) return false;
   const conta = item as Partial<ContaFinanceira>;
   return typeof conta.id === 'number' && Number.isSafeInteger(conta.id) && conta.id > 0
-    && typeof conta.nome === 'string'
+    && nomeContaValido(conta.nome)
     && tipoContaValido(conta.tipo)
     && typeof conta.saldoInicialCentavos === 'number'
     && Number.isSafeInteger(conta.saldoInicialCentavos)
@@ -221,7 +222,7 @@ function categoriaValida(item: unknown): item is CategoriaFinanceira {
   if (typeof item !== 'object' || item === null) return false;
   const categoria = item as Partial<CategoriaFinanceira>;
   return typeof categoria.id === 'number' && Number.isSafeInteger(categoria.id) && categoria.id > 0
-    && typeof categoria.nome === 'string'
+    && nomeCategoriaValido(categoria.nome)
     && naturezaCategoriaValida(categoria.natureza)
     && categoriaPaiIdValido(categoria.categoriaPaiId)
     && categoria.categoriaPaiId !== categoria.id
@@ -693,6 +694,52 @@ export function acoesEmLote(
 }
 
 /**
+ * Confere e monta o corpo de criação/edição de um lançamento comum antes do `fetch` (defesa em profundidade sobre o
+ * formulário, molde de `corpoDoAjuste`).
+ *
+ * Exige tipo `RECEITA`/`DESPESA`, descrição na regra de texto da borda, centavos positivos até o teto, data civil,
+ * `pagoEm` nulo/data civil, conta e categoria positivas, observação nula ou na regra de texto e, no `PUT`
+ * (`exigirVersao`), a `versao` inteira segura. Devolve **só** os campos do contrato — `moeda`, `pago`, `versao` no
+ * POST e ids de espaço/usuário nunca chegam ao corpo, mesmo que o objeto recebido os tenha. A mensagem é genérica e
+ * nunca exibida crua; o servidor continua sendo a autoridade do conteúdo.
+ */
+function corpoDoLancamento(
+  dados: LancamentoFinanceiroCriacao | LancamentoFinanceiroAtualizacao,
+  exigirVersao: boolean,
+): LancamentoFinanceiroCriacao | LancamentoFinanceiroAtualizacao {
+  if (!dados || typeof dados !== 'object'
+    || !tipoLancamentoValido(dados.tipo)
+    || !descricaoLancamentoValida(dados.descricao)
+    || !valorLancamentoValido(dados.valorCentavos)
+    || typeof dados.data !== 'string' || !dataApiValida(dados.data)
+    || !pagoEmValido(dados.pagoEm)
+    || !idPositivo(dados.contaId)
+    || !idPositivo(dados.categoriaId)
+    || !observacaoLancamentoValida(dados.observacao)) {
+    throw new Error('Dados do lançamento inválidos.');
+  }
+
+  const corpo: LancamentoFinanceiroCriacao = {
+    tipo: dados.tipo,
+    descricao: dados.descricao.trim(),
+    valorCentavos: dados.valorCentavos,
+    data: dados.data,
+    pagoEm: dados.pagoEm,
+    contaId: dados.contaId,
+    categoriaId: dados.categoriaId,
+    observacao: dados.observacao === null || dados.observacao === undefined
+      ? null : dados.observacao.trim() || null,
+  };
+  if (!exigirVersao) return corpo;
+
+  const versao = (dados as LancamentoFinanceiroAtualizacao).versao;
+  if (typeof versao !== 'number' || !Number.isSafeInteger(versao) || versao < 0) {
+    throw new Error('Dados do lançamento inválidos.');
+  }
+  return { ...corpo, versao };
+}
+
+/**
  * `POST /api/financas/lancamentos` com `Idempotency-Key` (RN-100). Repetir a mesma chave com o mesmo
  * payload devolve o mesmo 201/corpo/`Location` sem criar de novo; por isso a tela reusa a chave na
  * retentativa. `moeda` não vai no corpo: a API usa a da conta (RN-005).
@@ -706,10 +753,11 @@ export function criarLancamento(
   if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim()) {
     throw new Error('Chave de idempotência ausente.');
   }
+  const corpo = corpoDoLancamento(dados, false);
   return request<LancamentoFinanceiro>(server, LANCAMENTOS, {
     method: 'POST',
     headers: { 'Idempotency-Key': idempotencyKey },
-    body: JSON.stringify(dados),
+    body: JSON.stringify(corpo),
   }, token);
 }
 
@@ -720,9 +768,10 @@ export function atualizarLancamento(
   id: number,
   dados: LancamentoFinanceiroAtualizacao,
 ): Promise<LancamentoFinanceiro> {
+  const corpo = corpoDoLancamento(dados, true);
   return request<LancamentoFinanceiro>(server, caminhoLancamento(id), {
     method: 'PUT',
-    body: JSON.stringify(dados),
+    body: JSON.stringify(corpo),
   }, token);
 }
 

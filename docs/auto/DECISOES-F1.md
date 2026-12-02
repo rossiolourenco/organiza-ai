@@ -1451,7 +1451,8 @@
   - categoria lembrada só vale se existir, estiver ativa e for da natureza do tipo; não há fallback de categoria;
   - só uma criação **simples bem-sucedida** atualiza a memória; ids inválidos não apagam o padrão;
   - trocar a natureza limpa a categoria incompatível e **reaplica a lembrada da nova natureza** (D269 do web);
-  - 401/logout/troca de usuário limpam a memória (`limparMemoriaLancamentoRapido`/`iniciarMemoria...`).
+  - 401/logout/troca de usuário limpam a memória (`limparMemoriaLancamentoRapido`/`iniciarMemoria...`); desde a
+    rodada 1 também o `AuthProvider.clear`/`expire` chamam a limpeza (D121).
 - **Motivo:** nenhum valor/descrição/moeda vai para `AsyncStorage`/`SecureStore`/URL/log (W4), o padrão é sempre
   revalidado contra a lista do servidor e a conta arquivada nunca é oferecida — o teste de domínio cobre cada caso.
 
@@ -1476,7 +1477,9 @@
 - **Escolha:** (c). `solicitarFormularioCompleto()` grava **um booleano de intenção** em memória; a aba Lançamentos
   consome no foco e, após a carga, abre a criação simples em branco (despesa) se não houver formulário/edição/
   histórico aberto. Nenhum valor, descrição, conta ou categoria vai junto. O rascunho digitado no "+" continua na
-  aba (ela permanece montada) e não é copiado nem descartado pela navegação. A própria tela explica isso.
+  aba **enquanto ela está montada** (trocar de módulo com `router.replace('/home')` ou fechar o app descarta) e não é
+  copiado nem transmitido; a própria tela explica isso. A rodada 1 ligou o pedido ao usuário e o `AuthProvider`
+  passou a limpar a memória no logout/expire (D121).
 - **Motivo:** cumpre "leva ao formulário completo" sem violar W4 nem mudar deep links; se a lista já tem um
   formulário/edição aberto, o pedido não substitui o rascunho existente (defesa contra perda de digitação).
 
@@ -1502,3 +1505,71 @@
   `app.modulos.financas.habilitado` continua desligada em produção até o fechamento da fase (F1-T10).
 - **Motivo:** a entrega tem prova observável, o que não foi feito está explícito e nenhum status do threat model foi
   promovido sem controle novo.
+
+## F1-T09-mobile — rodada 1 de revisão/auditoria (2026-12-02)
+
+### D120 — A aba "+" revalida contas/categorias no foco, preservando rascunho e seleção
+- **Contexto (médio do reviewer):** a tela carregava contas/categorias só na montagem. Quem abria o módulo, criava a
+  primeira conta em Planejar › Contas e voltava ao "+" continuava com as listas vazias e não conseguia salvar.
+- **Opções:** (a) botão "Atualizar contas e categorias" quando as listas estão vazias; (b) recarga no foco com
+  preservação de estado.
+- **Escolha:** (b). `LancamentoRapidoScreen` usa `useFocusEffect` + `revalidarNoFoco` (reusa `geracao`/`montado`): o
+  primeiro foco é ignorado (coincide com a carga inicial) e os seguintes releem as duas listas **sem resetar o
+  formulário**. Descrição/valor/data/pendente ficam como estão; `contaId`/`categoriaId` continuam selecionados se o
+  id ainda existir, estiver ativo e (na categoria) for da natureza atual; só então cai nos padrões
+  (`contaPadraoLancamentoRapido`/`categoriaPadraoLancamentoRapido`). A recarga mostra "Atualizando contas e
+  categorias…" em região viva, mantém o formulário montado e, em falha com dados já na tela, mostra o erro sem
+  esconder o rascunho; 401 limpa a memória e encerra a sessão.
+- **Motivo:** resolve o fluxo real (a tela pode ter sido montada antes de a conta existir) sem transformar a recarga
+  em perda de digitação; o teste simula a conta aparecendo "em outra tela" e prova que "Almoço"/"R$ 42,90" continuam
+  e a seleção lembrada é reaplicada.
+- **Pendência do dono/F1-T10:** `ContasScreen`/saldos ainda não revalidam no foco (só a lista e o Resumo têm a
+  revisão em memória); ligar o mesmo padrão lá é decisão de escopo da F1-T10.
+
+### D121 — Memória do rápido ligada à sessão: `AuthProvider` limpa, pedido é por usuário
+- **Contexto (baixo de segurança):** a memória era vinculada ao `usuarioId` na tela, mas `AuthProvider.clear`/`expire`
+  não a limpavam; o pedido de "Usar formulário completo" era um booleano global e podia vazar de A para B.
+- **Escolha:** `expire` e `clear` chamam `limparMemoriaLancamentoRapido()` (import aditivo; logout/deleteAccount usam
+  `clear`). O pedido de formulário passa a guardar `{ usuarioId }`: `solicitarFormularioCompleto(usuarioId)` e
+  `consumirSolicitacaoFormularioCompleto(usuarioId)` só devolvem `true` para o mesmo usuário e o pedido é consumido
+  uma vez; `iniciarMemoriaLancamentoRapido(outroUsuário)` descarta o pedido alheio.
+- **Motivo:** o W4/D115 fala em limpar no 401/logout, e um pedido de UI não pode abrir o formulário de outra pessoa.
+  Testes: domínio com troca de usuário + `tests/lancamento-rapido.test.tsx` com uma sonda do `AuthProvider`
+  (`expire` e `clear` limpam conta/categoria e o pedido).
+
+### D122 — `corpoDoLancamento` (allowlist) e nomes de conta/categoria endurecidos
+- **Contexto (baixo de segurança):** `criarLancamento`/`atualizarLancamento` serializavam o objeto recebido; um campo
+  a mais (`moeda`, `pago`, `versao` no POST) chegaria ao `fetch`. `contaValida`/`categoriaValida` só conferiam
+  `typeof nome === 'string'`.
+- **Escolha:** `corpoDoLancamento(dados, exigirVersao)` (molde de `corpoDoAjuste`) valida tipo RECEITA/DESPESA,
+  descrição/observação na regra da borda, centavos positivos até o teto, data civil, `pagoEm` nulo/data, conta e
+  categoria positivas e, no PUT, `versao` inteira segura; devolve **só** os campos do contrato (observação vazia vira
+  `null`), recusando o resto antes do `fetch`. `criarLancamento` e `atualizarLancamento` passam a usar a função (o
+  `POST` do rápido não afrouxou: o teste de corpo exato continua igual). Os nomes lidos do servidor passam por
+  `nomeContaValido` (80) e `nomeCategoriaValido` (60), recusando vazio/controle/bidi/`U+202E`/`<`/`>`.
+- **Motivo:** o cliente não envia campo fora do contrato nem renderiza nome fora da regra da borda; testes de corpo
+  com `moeda`/`pago`/`versao` descartados, 18 dados inválidos antes do `fetch` e `U+202E`/nome longo em contas e
+  categorias.
+
+### D123 — Refoco real na descrição, feedback acessível e lacunas de teste
+- **Escolha:** o `focus()` da descrição só roda depois que `salvando` vira `false` (antes o campo ainda estava
+  `editable={false}`); além do `focus()`, o `Input` é remontado com `autoFocus` e uma chave de versão, garantindo o
+  refoco nativo no render seguinte. O teste captura o campo antes/depois do envio e prova que é **outro** campo,
+  editável e com `autoFocus` (o renderizador de teste não expõe o foco nativo; o `autoFocus` é o pedido real ao RN).
+  O feedback "Lançamento criado." passa a ter `accessibilityRole="alert"` + região viva, como os erros.
+- **Lacunas fechadas:** `pagoEm` do "Já foi pago" no corpo (`dataHojeApi()`), 422 `CHAVE_IDEMPOTENCIA_REUTILIZADA`
+  renovando a chave e mantendo o formulário, revisão (`marcarFinancasAlteradas`) afirmada no sucesso (sem chamada
+  manual), guarda do D117 com formulário aberto/seleção em voo, fixture com categoria arquivada presente provando o
+  descarte do padrão, e deep link `/financas/novoLancamento` com a flag desligada.
+- **Motivo:** cada achado tem prova observável e nenhum teste existente foi enfraquecido.
+
+### D124 — Evidência da rodada 1 e pendências
+- **Evidência:** `npm run verify` **full verde** em 2026-12-02 — **48 suítes / 590 testes** (582 da entrega + 8:
+  4 na tela do rápido, 1 em Lançamentos, 1 em Finanças, 2 no serviço de lançamentos; os casos de nome entraram nas
+  suítes existentes de contas/categorias), typecheck, lint e export Web/iOS/Android. Nenhuma dependência nova e
+  nenhum arquivo do `organiza-ai-web` editado; o threat model não promoveu status.
+- **Pendências:** revalidar **Contas/saldos** no foco fica com o dono/F1-T10 (D120); remover
+  `src/features/financas/FinancasPlaceholder.tsx` na F1-T10 (está sem imports, com comentário de legado — a remoção
+  física não é permitida no ambiente do executor); o rascunho do "+" não sobrevive à troca de módulo/fechar o app
+  (D117); validação em aparelho físico e os itens de F1-T10/3.4/LGPD continuam abertos.
+- **Motivo:** a correção tem prova observável e o que continua pendente está explícito.
