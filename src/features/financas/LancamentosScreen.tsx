@@ -19,7 +19,7 @@ import {
 import { dataHojeApi, formatarDataApi } from '../../domain/financas/data';
 import { caminhoCategoria } from '../../domain/financas/lancamentos';
 import {
-  agruparLancamentos, TransferenciaConsolidada,
+  agruparLancamentos, avisoTransferenciaParcial, TransferenciaConsolidada,
 } from '../../domain/financas/transferencias';
 import { formatarCentavos, moedaValida } from '../../domain/financas/dinheiro';
 import { chaveIdempotencia } from '../../domain/financas/idempotencia';
@@ -190,12 +190,14 @@ function mensagemDoLote(acao: AcaoLoteLancamento, afetados: number): string {
  * perna/versão nem recalcula o valor (D134/D143 do web). A transferência **não** entra no lote: a unidade é o
  * par, editado/excluído pela rota própria (D198).
  */
-function LinhaTransferencia({ transferencia, contas, bloqueado, selecionando, onHistorico, onEditar,
-  onExcluir }: {
+function LinhaTransferencia({ transferencia, contas, bloqueado, selecionando, haMaisPaginas,
+  onHistorico, onEditar, onExcluir }: {
   transferencia: TransferenciaConsolidada;
   contas: ContaFinanceira[];
   bloqueado: boolean;
   selecionando: boolean;
+  /** `true` quando a consulta tem próxima página: a perna ausente pode estar nela (D198/D206). */
+  haMaisPaginas: boolean;
   onHistorico: (transferencia: TransferenciaConsolidada) => void;
   onEditar: (transferencia: TransferenciaConsolidada) => void;
   onExcluir: (transferencia: TransferenciaConsolidada) => void;
@@ -229,8 +231,7 @@ function LinhaTransferencia({ transferencia, contas, bloqueado, selecionando, on
           {contaArquivada ? <Badge title="Conta arquivada" tone="muted" /> : null}
         </Row>
         {transferencia.estado === 'parcial' ? <Label muted size="micro">
-          Par incompleto: a outra perna não veio na lista. Recarregue a lista e tente de novo; se
-          persistir, avise o suporte.
+          {avisoTransferenciaParcial(haMaisPaginas)}
         </Label> : null}
         {transferencia.estado === 'divergente' ? <Label muted size="micro">
           Versões divergentes: recarregue a lista e tente de novo; se persistir, avise o suporte.
@@ -244,11 +245,18 @@ function LinhaTransferencia({ transferencia, contas, bloqueado, selecionando, on
       <IconButton icon="edit-2" label={`Editar transferência ${rotulo}`}
         disabled={bloqueado || selecionando || !completa} onPress={() => onEditar(transferencia)} />
       <IconButton icon="clock" label={`Histórico da transferência ${rotulo}`}
-        disabled={bloqueado || selecionando || !temPerna} onPress={() => onHistorico(transferencia)} />
+        disabled={bloqueado || selecionando || !temPerna || transferencia.estado === 'parcial'}
+        onPress={() => onHistorico(transferencia)} />
       <IconButton icon="trash-2" tone="danger" label={`Excluir transferência ${rotulo}`}
         disabled={bloqueado || selecionando || !completa} onPress={() => onExcluir(transferencia)} />
     </Row>
   </PremiumCard>;
+}
+
+/** Resultado de uma carga: o problema traduzido (ou `null`) e o status HTTP (0 = rede). */
+interface ResultadoCarga {
+  erro: ErroDeFormulario | null;
+  status: number;
 }
 
 /**
@@ -327,8 +335,9 @@ export default function LancamentosScreen() {
 
   const carregar = useCallback(async (
     filtrosAtuais: FiltrosLancamentos,
-    preservarMensagem = false,
-  ): Promise<{ erro: ErroDeFormulario | null; status: number }> => {
+    opcoes: { preservarMensagem?: boolean; descartarRecorteEm404?: boolean } = {},
+  ): Promise<ResultadoCarga> => {
+    const { preservarMensagem = false, descartarRecorteEm404 = true } = opcoes;
     if (!server || !token) { setCarregando(false); return { erro: null, status: 0 }; }
     const atual = ++geracao.current;
     maisEmVoo.current = false;
@@ -357,12 +366,41 @@ export default function LancamentosScreen() {
       return { erro: null, status: 0 };
     } catch (e) {
       if (atual !== geracao.current || !montado.current) return { erro: null, status: statusDe(e) };
+      const status = statusDe(e);
+      // 404 com conta/categoria no recorte: o registro do filtro não existe mais (ou é de outro espaço) e o
+      // retry repetiria o erro. Descarta **conta/categoria**, recarrega UMA vez e explica qual filtro caiu
+      // (espelho do D206/D207 do web). A rota também responde 404 com a flag desligada: nesse caso a recarga
+      // falha de novo e o erro fica visível — a segunda tentativa não descarta outra vez (sem laço).
+      if (status === 404 && descartarRecorteEm404
+        && (filtrosAtuais.contaId !== null || filtrosAtuais.categoriaId !== null)) {
+        const tinhaConta = filtrosAtuais.contaId !== null;
+        const tinhaCategoria = filtrosAtuais.categoriaId !== null;
+        const semRecorte: FiltrosLancamentos = { ...filtrosAtuais, contaId: null, categoriaId: null };
+        setFiltros(semRecorte);
+        setSelecionando(false);
+        setSelecionados(new Set());
+        setAvisoSelecao(null);
+        const resultado = await carregar(semRecorte, {
+          preservarMensagem: true, descartarRecorteEm404: false,
+        });
+        if (!montado.current) return { erro: null, status: 0 };
+        const aviso = tinhaConta && tinhaCategoria
+          ? 'Não encontramos a conta nem a categoria do filtro. '
+            + 'O recorte foi removido e a lista, recarregada.'
+          : tinhaConta
+            ? 'Não encontramos a conta do filtro. '
+              + 'O filtro de conta foi removido e a lista, recarregada.'
+            : 'Não encontramos a categoria do filtro. '
+              + 'O filtro de categoria foi removido e a lista, recarregada.';
+        setErro(anterior => (anterior ? `${anterior} ${aviso}` : aviso));
+        return resultado;
+      }
       const problema = problemaDe(e);
       setErroCarga(problema.mensagem);
-      if (statusDe(e) === 401) {
+      if (status === 401) {
         if (token) expire(token);
       }
-      return { erro: problema, status: statusDe(e) };
+      return { erro: problema, status };
     } finally {
       if (atual === geracao.current && montado.current) setCarregando(false);
     }
@@ -515,7 +553,7 @@ export default function LancamentosScreen() {
     // formulário e a chave são preservados para a retentativa.
     if (ehEdicao && (status === 409 || status === 404)) {
       fecharFormulario();
-      void carregar(filtros, true);
+      void carregar(filtros, { preservarMensagem: true });
     }
 
     if (status === 429 && e instanceof ApiError && e.retryAfterSegundos !== null) {
@@ -544,7 +582,7 @@ export default function LancamentosScreen() {
     }
     if (status === 409 || status === 404) {
       removerEdicaoSeFor(lancamentoId);
-      void carregar(filtros, true);
+      void carregar(filtros, { preservarMensagem: true });
     }
     if (status === 429 && e instanceof ApiError && e.retryAfterSegundos !== null) {
       iniciarEspera(e.retryAfterSegundos);
@@ -564,7 +602,7 @@ export default function LancamentosScreen() {
     }
     if (status === 409 || status === 404) {
       removerEdicaoTransferenciaSeFor(grupoId);
-      void carregar(filtros, true);
+      void carregar(filtros, { preservarMensagem: true });
     }
     if (status === 429 && e instanceof ApiError && e.retryAfterSegundos !== null) {
       iniciarEspera(e.retryAfterSegundos);
@@ -633,7 +671,7 @@ export default function LancamentosScreen() {
       await excluirLancamento(server, token, lancamento.id);
       setFeedback(mensagem);
       removerEdicaoSeFor(lancamento.id);
-      await carregar(filtros, true);
+      await carregar(filtros, { preservarMensagem: true });
     } catch (e) {
       tratarErroDeAcao(e, lancamento.id);
     } finally {
@@ -659,7 +697,7 @@ export default function LancamentosScreen() {
       await excluirTransferencia(server, token, grupoId);
       setFeedback(mensagem);
       removerEdicaoTransferenciaSeFor(grupoId);
-      await carregar(filtros, true);
+      await carregar(filtros, { preservarMensagem: true });
     } catch (e) {
       tratarErroDeAcaoTransferencia(e, grupoId);
     } finally {
@@ -670,7 +708,7 @@ export default function LancamentosScreen() {
 
   /** Recarrega a primeira página (sem cursor) com o recorte aplicado; usado após escrita/lote/refresh. */
   async function recarregarPrimeiraPagina(preservarMensagem = false) {
-    await carregar(filtros, preservarMensagem);
+    await carregar(filtros, { preservarMensagem });
   }
 
   async function carregarMais() {
@@ -923,23 +961,29 @@ export default function LancamentosScreen() {
               ? '1 lançamento selecionado' : `${quantidadeSelecionada} lançamentos selecionados`}
         </Label>
         <Button title="Cancelar seleção" variant="ghost" compact
+          style={{ minHeight: tokens.touch }}
           disabled={acoesBloqueadas} onPress={limparSelecao} />
       </Row>
       {avisoSelecao ? <Text accessibilityLiveRegion="polite"
         style={{ color: colors.warning, fontSize: tokens.font.caption }}>{avisoSelecao}</Text> : null}
       <Row>
         <Button title="Selecionar todos" icon="check-square" variant="soft" compact
+          style={{ minHeight: tokens.touch }}
           disabled={indisponivel} onPress={selecionarTodosCarregados} />
         <Button title="Marcar pago" icon="check" variant="soft" compact
+          style={{ minHeight: tokens.touch }}
           disabled={indisponivel || quantidadeSelecionada === 0}
           onPress={() => { void executarLote('MARCAR_PAGO', { pagoEm: dataHojeApi() }); }} />
         <Button title="Marcar pendente" icon="clock" variant="soft" compact
+          style={{ minHeight: tokens.touch }}
           disabled={indisponivel || quantidadeSelecionada === 0}
           onPress={() => { void executarLote('MARCAR_PENDENTE'); }} />
         <Button title="Mudar categoria" icon="tag" variant="soft" compact
+          style={{ minHeight: tokens.touch }}
           disabled={indisponivel || quantidadeSelecionada === 0 || naturezaSelecao === null}
           onPress={() => { setErrosCategoriaLote({}); setCategoriaLoteAberta(true); }} />
         <Button title="Excluir selecionados" icon="trash-2" variant="danger" compact
+          style={{ minHeight: tokens.touch }}
           disabled={indisponivel || quantidadeSelecionada === 0}
           onPress={() => setConfirmandoLote(true)} />
       </Row>
@@ -954,6 +998,7 @@ export default function LancamentosScreen() {
       subtitle={`${total} ${total === 1 ? 'lançamento carregado' : 'lançamentos carregados'}`}
       action={<Button title={selecionando ? 'Concluir seleção' : 'Selecionar'}
         icon={selecionando ? 'check' : 'check-square'} variant="ghost" compact
+        style={{ minHeight: tokens.touch }}
         disabled={indisponivel}
         onPress={() => {
           if (selecionando) limparSelecao();
@@ -986,7 +1031,8 @@ export default function LancamentosScreen() {
     headerExtra={<ModuloSeletor />} scroll={false}
     action={<Row>
       <Button title="Filtros" icon="filter" variant="soft" compact
-        disabled={indisponivel || formAberto} onPress={abrirFiltros} />
+        style={{ minHeight: tokens.touch }}
+        disabled={acoesBloqueadas || formAberto} onPress={abrirFiltros} />
       <Button title="Novo" icon="plus" compact disabled={indisponivel || selecionando}
         onPress={abrirNova} />
     </Row>}>
@@ -998,7 +1044,12 @@ export default function LancamentosScreen() {
       Aguarde {esperaSegundos} segundos antes de tentar novamente.
     </Text> : null}
 
-    {erroCarga ? <ErrorState message={erroCarga} retry={() => { void recarregarPrimeiraPagina(); }} /> : null}
+    {erroCarga ? <View style={{ gap: tokens.space.sm }}>
+      <ErrorState message={erroCarga} retry={() => { void recarregarPrimeiraPagina(); }} />
+      {/* Saída sempre disponível: um 404/4xx persistente do recorte não pode prender a tela. */}
+      {filtrosAtivos(filtros) ? <Button title="Limpar filtros" icon="x" variant="secondary"
+        disabled={acoesBloqueadas} onPress={limparFiltros} /> : null}
+    </View> : null}
 
     {!erroCarga ? <FlatList
       testID="lista-lancamentos"
@@ -1028,7 +1079,7 @@ export default function LancamentosScreen() {
             }
           }} />
         : <LinhaTransferencia transferencia={item.transferencia} contas={contas}
-          bloqueado={acoesBloqueadas} selecionando={selecionando}
+          bloqueado={acoesBloqueadas} selecionando={selecionando} haMaisPaginas={temMais}
           onHistorico={alvo => {
             const perna = idDaPernaParaHistorico(alvo);
             if (perna) abrirHistorico(perna.id, perna.descricao);

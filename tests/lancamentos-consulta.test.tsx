@@ -270,6 +270,25 @@ describe('LancamentosScreen — consulta paginada', () => {
     expect(screen.getByText('150 lançamentos carregados')).toBeTruthy();
     expect(screen.UNSAFE_queryAllByType(RefreshControl)).toHaveLength(1);
   });
+
+  it('401 no "Carregar mais" encerra a sessão e não busca outra página', async () => {
+    let chamadas = 0;
+    comConsulta(async () => {
+      chamadas += 1;
+      if (chamadas === 1) {
+        return resposta(consulta([almoco], { proximoCursor: 'c1', temMais: true }));
+      }
+      return resposta({ code: 'NAO_AUTENTICADO' }, 401);
+    });
+    renderLancamentos();
+
+    await screen.findByText('Almoço');
+    fireEvent.press(screen.getByLabelText('Carregar mais lançamentos'));
+
+    await waitFor(() => expect(sessionStorage.write).toHaveBeenCalledWith(null));
+    expect(chamadas).toBe(2);
+    expect(screen.queryByText('Almoço')).toBeNull();
+  });
 });
 
 describe('LancamentosScreen — filtros', () => {
@@ -344,6 +363,120 @@ describe('LancamentosScreen — filtros', () => {
     expect(screen.getByText('Filtrar lançamentos')).toBeTruthy();
     expect(screen.getByText('Almoço')).toBeTruthy();
     expect(screen.queryByText('Confira o período informado.')).toBeNull();
+  });
+
+  it('data parcial bloqueia "Aplicar filtros" e não vira consulta sem período', async () => {
+    comConsulta(async () => resposta(consulta([almoco])));
+    renderLancamentos();
+    await abrirFiltros();
+
+    const campo = screen.getByLabelText('Data inicial do filtro');
+    fireEvent.changeText(campo, '1');
+    fireEvent.changeText(campo, '15');
+    fireEvent.changeText(campo, '151');
+    fireEvent.changeText(campo, '15/11');
+
+    await screen.findByText(
+      'Informe a data completa (dd/mm/aaaa) ou deixe o campo em branco.');
+    expect(screen.getByLabelText('Aplicar filtros').props.accessibilityState)
+      .toMatchObject({ disabled: true });
+    fireEvent.press(screen.getByLabelText('Aplicar filtros'));
+    expect(urlsDeConsulta()).toHaveLength(1);
+
+    fireEvent.changeText(campo, '15/11/2026');
+    await waitFor(() => expect(screen.getByLabelText('Aplicar filtros').props.accessibilityState)
+      .toMatchObject({ disabled: false }));
+    expect(screen.queryByText(
+      'Informe a data completa (dd/mm/aaaa) ou deixe o campo em branco.')).toBeNull();
+  });
+});
+
+describe('LancamentosScreen — saída do erro da consulta', () => {
+  async function abrirFiltros() {
+    await screen.findByText('Almoço');
+    fireEvent.press(screen.getByLabelText('Filtros'));
+    await screen.findByText('Filtrar lançamentos');
+  }
+
+  it('404 do filtro de conta descarta o recorte, recarrega uma vez e explica', async () => {
+    let chamadas = 0;
+    comConsulta(async () => {
+      chamadas += 1;
+      if (chamadas === 1) return resposta(consulta([almoco]));
+      if (chamadas === 2) {
+        return resposta({ code: 'NAO_ENCONTRADO', message: 'Conta não encontrada.' }, 404);
+      }
+      return resposta(consulta([almoco]));
+    });
+    renderLancamentos();
+    await abrirFiltros();
+
+    fireEvent.press(screen.getByLabelText('Filtrar pela conta Conta corrente'));
+    fireEvent.press(screen.getByLabelText('Aplicar filtros'));
+
+    await screen.findByText('Não encontramos a conta do filtro. '
+      + 'O filtro de conta foi removido e a lista, recarregada.');
+    const urls = urlsDeConsulta();
+    expect(urls).toHaveLength(3);
+    expect(urls[1]).toContain('contaId=12');
+    expect(urls[2]).not.toContain('contaId=');
+    expect(urls[2]).not.toContain('categoriaId=');
+    await waitFor(() => expect(screen.queryByText('Filtrar lançamentos')).toBeNull());
+    expect(screen.queryByText(/Conta: Conta corrente/)).toBeNull();
+    expect(screen.getByText('Almoço')).toBeTruthy();
+  });
+
+  it('404 do filtro de categoria descarta o recorte, recarrega uma vez e explica', async () => {
+    let chamadas = 0;
+    comConsulta(async () => {
+      chamadas += 1;
+      if (chamadas === 1) return resposta(consulta([almoco]));
+      if (chamadas === 2) {
+        return resposta({ code: 'NAO_ENCONTRADO', message: 'Categoria não encontrada.' }, 404);
+      }
+      return resposta(consulta([almoco]));
+    });
+    renderLancamentos();
+    await abrirFiltros();
+
+    fireEvent.press(screen.getByLabelText('Filtrar pela categoria Alimentação › Restaurante'));
+    fireEvent.press(screen.getByLabelText('Aplicar filtros'));
+
+    await screen.findByText('Não encontramos a categoria do filtro. '
+      + 'O filtro de categoria foi removido e a lista, recarregada.');
+    const urls = urlsDeConsulta();
+    expect(urls).toHaveLength(3);
+    expect(urls[1]).toContain('categoriaId=34');
+    expect(urls[2]).not.toContain('categoriaId=');
+    expect(screen.getByText('Almoço')).toBeTruthy();
+  });
+
+  it('4xx persistente mantém a saída: "Filtros" habilitado e "Limpar filtros" no erro', async () => {
+    let chamadas = 0;
+    comConsulta(async () => {
+      chamadas += 1;
+      if (chamadas === 1) return resposta(consulta([almoco]));
+      if (chamadas === 2) {
+        return resposta({ code: 'VALOR_INVALIDO', message: 'Consulta recusada.' }, 400);
+      }
+      return resposta(consulta([almoco]));
+    });
+    renderLancamentos();
+    await abrirFiltros();
+
+    fireEvent.press(screen.getByLabelText('Filtrar por status Pendente'));
+    fireEvent.press(screen.getByLabelText('Aplicar filtros'));
+
+    await screen.findByText('Consulta recusada.');
+    expect(screen.getByLabelText('Filtros').props.accessibilityState)
+      .toMatchObject({ disabled: false });
+    expect(screen.getByLabelText('Novo').props.accessibilityState)
+      .toMatchObject({ disabled: true });
+
+    fireEvent.press(screen.getByLabelText('Limpar filtros'));
+    await screen.findByText('Almoço');
+    await waitFor(() => expect(screen.queryByText('Consulta recusada.')).toBeNull());
+    expect(screen.queryByText('Filtros aplicados')).toBeNull();
   });
 });
 
@@ -527,6 +660,35 @@ describe('LancamentosScreen — erros do lote', () => {
     }, 400));
     await screen.findByText('Confira os dados informados e tente novamente.');
     expect(screen.getByText('1 lançamento selecionado')).toBeTruthy();
+  });
+
+  it('erro de rede mantém a seleção; a retentativa manual com a versão velha vira 409, sem reenvio automático', async () => {
+    let posts = 0;
+    comLote(async () => {
+      posts += 1;
+      if (posts === 1) throw new Error('network');
+      return resposta({
+        code: 'CONFLITO_CONCORRENCIA',
+        message: 'O lançamento foi alterado por outra sessão. Recarregue e tente novamente.',
+      }, 409);
+    }, { lancamentos: [almoco] });
+    renderLancamentos();
+    await entrarEmSelecao();
+    fireEvent.press(screen.getByLabelText('Selecionar lançamento Almoço'));
+    fireEvent.press(screen.getByLabelText('Marcar pago'));
+
+    await screen.findByText(
+      'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.');
+    // Sem reenvio automático: só uma tentativa até o toque seguinte.
+    expect(posts).toBe(1);
+    expect(screen.getByText('1 lançamento selecionado')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Marcar pago'));
+    await screen.findByText(
+      'O lançamento foi alterado por outra sessão. Recarregue e tente novamente.');
+    expect(posts).toBe(2);
+    expect(corposDeLote()[1].corpo.itens).toEqual([{ id: 71, versao: 0 }]);
+    expect(screen.queryByLabelText('Selecionar lançamento Almoço')).toBeNull();
   });
 
   it('429 mantém a seleção e respeita o Retry-After', async () => {

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { BackHandler, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import {
   Button, EmptyState, ErrorState, Label, LoadingSkeleton, PremiumCard, Row, Screen,
 } from '../../components/ui';
@@ -97,6 +98,17 @@ export function HistoricoLancamentoScreen({
     setEventos([]);
     void carregar();
   }, [carregar]);
+
+  // Botão "Voltar" do Android: a tela de histórico é renderizada só quando ativa (mesma aba, sem rota), então o
+  // efeito de foco cobre exatamente o período em que ela está na frente. O evento é consumido (true) para não
+  // sair da aba; o "Voltar" do header continua chamando o mesmo `onVoltar`.
+  useFocusEffect(useCallback(() => {
+    const inscricao = BackHandler.addEventListener('hardwareBackPress', () => {
+      onVoltar();
+      return true;
+    });
+    return () => inscricao.remove();
+  }, [onVoltar]));
 
   async function carregarMais() {
     if (!server || !token || !proximoCursor || maisEmVoo.current || carregando) return;

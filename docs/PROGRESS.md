@@ -45,6 +45,7 @@ _Última atualização: 2026-12-01_
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T06-mobile (rodada 1): 404 de conta/categoria no filtro é **descartado com recarga única e aviso**, "Filtros" fica habilitado e o erro oferece "Limpar filtros" (D81); par de transferência dividido entre páginas avisa "pode estar na próxima página" (nunca suporte) e só libera editar/excluir/histórico com o par completo (D82); data parcial bloqueia "Aplicar" com prop aditiva `onValidade` (D83); alvos de toque ≥48 px nos controles novos e `KeyboardAvoidingView` no bottom sheet (D84/D85); "Voltar" do Android fecha o histórico via `useFocusEffect` (D86); 401 no "Carregar mais" da consulta/histórico e retentativa manual do lote após erro de rede cobertos (D87); gate **40 suítes / 488 testes** | `docs/auto/DECISOES-F1.md` (D81–D88), spec `F1-T06` §8/§9 |
 | 2026-12-01 | F1-T06-mobile: lista migrada para **`GET /lancamentos/consulta`** (`limite` 50, cursor keyset, `FlatList` virtualizada, pull-to-refresh e "Carregar mais" com dedupe); **filtros em bottom sheet** (período/conta/categoria/status/tipo/texto; `de > ate` no cliente, `errors[]` no campo, nada em storage); **seleção em lote** só de lançamentos simples (teto 100, natureza única para categoria, `{id, versao}`, sem `Idempotency-Key`; 409/404 limpam e recarregam, 429 mantém e respeita o `Retry-After`, 422 no campo); **histórico em tela própria** por lançamento/perna (antes/depois legíveis, autor, cursor, sem IP/UA) e `AJUSTE` ainda fechado até a F1-T07; gate **40 suítes / 478 testes** | `docs/auto/DECISOES-F1.md` (D70–D80), spec `F1-T06` §8/§9 |
 | 2026-12-01 | F1-T05-mobile (rodada 1): toque no campo da data (inclusive parcial) preservado na primeira resposta; "Hoje" volta a omitir `data` nas recargas pós-escrita/"Atualizar" (virada do dia) e "Ver saldo" mantém a data aplicada; `errors[data]` só no campo e card com contexto genérico; saldo por conta oculto enquanto uma nova consulta corre (sem valor de outro período na linha); 6 testes novos e gate **36 suítes / 425 testes** | `docs/auto/DECISOES-F1.md` (D65–D69) |
 | 2026-12-01 | F1-T05-mobile: card de **Saldos** na tela de Contas (sem rota/aba nova) consumindo `GET /api/financas/saldos` numa leitura estrita do §8 (moeda ISO, `hoje`/`data` de calendário, `contaId` seguro/positivo, centavos inteiros seguros, `tipo`/`arquivada`/`dataSaldoInicial`); primeira carga **sem `data`** e campo com o `hoje` do servidor, "Hoje" reconsulta sem `data`, "Ver saldo" aplica a data digitada; valores/totais **literais do servidor** (nunca somados; total incoerente com as linhas continua exibido) e `—` só para valor/moeda fora do contrato; `incluirArquivadas` sob demanda (RN-015); `errors[data]` no campo, erro dos saldos independente da lista com retry próprio; recarga pós-escrita/pull/"Atualizar" com a data pedida; 401 no `expire`; storage zero | `docs/auto/DECISOES-F1.md` (D57–D64), spec `F1-T05` §8/§13 |
@@ -200,24 +201,30 @@ _Última atualização: 2026-12-01_
 - F1-T06-mobile (2026-12-01): a lista usa `GET /api/financas/lancamentos/consulta` (`limite` 50, cursor keyset,
   `FlatList` virtualizada), com pull-to-refresh/"Carregar mais" sem duplicar, filtros em bottom sheet (texto só em
   memória), seleção em lote de lançamentos simples (`{id, versao}`, sem `Idempotency-Key`) e histórico em tela
-  própria sem IP/UA. `npm run verify` full **verde** (40 suítes / 478 testes, typecheck, lint e export
-  Web/iOS/Android); commit local na `fase/F1`, sem push. Nenhum teste existente enfraquecido (os mocks da rota
+  própria sem IP/UA. `npm run verify` full **verde** (40 suítes / 488 testes na rodada 1, typecheck, lint e export
+  Web/iOS/Android); commits locais na `fase/F1`, sem push. Nenhum teste existente enfraquecido (os mocks da rota
   legada passaram a responder ao envelope da consulta; a assertiva de 422 `CONSULTA_MUITO_AMPLA` virou 400 da
   consulta).
-- F1-T06-mobile (pendências): a data **parcial** no filtro não vira filtro (o `CampoData` emite nulo e sinaliza
-  "Data inválida." no blur) — a data incompleta nunca é enviada; filtrar por uma conta/categoria excluída entre a
-  carga e o "Aplicar" retorna 404 com a mensagem do transporte, sem limpar o filtro (não há link de URL a
-  descartar); o keyset não é snapshot (editar a `data`/excluir entre páginas pode pular/duplicar; toda escrita
-  recarrega a primeira página); a busca é full scan no servidor e vai na query (`?texto=`) — o access log do Nginx
-  pode registrá-la (**R21 do web**, dono infraestrutura/F1-T10); `AJUSTE` continua falhando fechado até a
-  **F1-T07-mobile**; a rota legada/teto/`Deprecation` saem na **F1-T10**; 429 por instância (DD-02), 401 dos
+- F1-T06-mobile (rodada 1, D81–D88): **404 de conta/categoria** no filtro é descartado com recarga única e aviso;
+  "Filtros" fica habilitado no erro e o `ErrorState` oferece "Limpar filtros" (saída sempre possível). **Par de
+  transferência dividido entre páginas** avisa "pode estar na próxima página"/"fora dos filtros" (nunca "suporte")
+  e mantém editar/excluir/histórico desabilitados até o par aparecer — resolver a perna por `grupoId` exigiria
+  rota nova (F1-T04/T10). **Data parcial** no filtro bloqueia o "Aplicar" (prop aditiva `onValidade` no
+  `CampoData`). Alvos de toque ≥48 px nos chips/barra de seleção, `KeyboardAvoidingView` no `AppBottomSheet` e
+  "Voltar" do Android fechando o histórico (`useFocusEffect` + `BackHandler`). Testes novos: 401 no
+  "Carregar mais" da consulta/histórico, retentativa manual do lote após erro de rede (409 com a versão velha) e
+  os cenários acima (+10; 478 → 488).
+- F1-T06-mobile (pendências): o keyset não é snapshot (editar a `data`/excluir entre páginas pode pular/duplicar;
+  toda escrita recarrega a primeira página); a busca é full scan no servidor e vai na query (`?texto=`) — o access
+  log do Nginx pode registrá-la (**R21 do web**, dono infraestrutura/F1-T10); `AJUSTE` continua falhando fechado
+  até a **F1-T07-mobile**; a rota legada/teto/`Deprecation` saem na **F1-T10**; 429 por instância (DD-02), 401 dos
   providers, cache HTTP, backup do token e chave sem Web Crypto seguem com F1-T10-mobile/3.4/LGPD.
 - F1-T06-mobile (RA8): a captura de tela/app switcher passa a expor também o **texto de busca**, os **filtros
   aplicados** e o **histórico** (valor/descrição/autor); risco segue **aceito** (média), sem dependência nova,
   revisão em F2/F1-T10.
-- F1-T06-mobile: validação em aparelho físico pendente (teclado sobre os bottom sheets, leitor de tela nos chips/
-  checkboxes, seleção com 100 itens, rolagem da `FlatList` e alvos de toque). Os testes cobrem comportamento, não o
-  visual.
+- F1-T06-mobile: validação em aparelho físico pendente (teclado sobre os bottom sheets — D85, leitor de tela nos
+  chips/checkboxes, seleção com 100 itens, rolagem da `FlatList`, alvos de toque — D84 e "Voltar" físico — D86).
+  Os testes cobrem comportamento, não o visual.
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
@@ -322,8 +329,15 @@ _Última atualização: 2026-12-01_
   `tests/{consulta-lancamentos-dominio,financas-consulta-servico}.test.ts`,
   `tests/{lancamentos-consulta,lancamentos-historico}.test.tsx` + 2 de `formatarDataHoraApi` em `tests/data.test.ts`;
   os mocks de `lancamentos.test.tsx`/`transferencias.test.tsx`/`financas.test.tsx` passaram a responder
-  `/consulta` com o envelope. Gate `npm run verify` full verde em 2026-12-01: **40 suítes / 478 testes**.
-  Decisões D70–D80. O histórico é uma tela **dentro da aba** (sem rota/deep link) — o id opaco não vai para URL.
+  `/consulta` com o envelope. Gate `npm run verify` full verde em 2026-12-01: **40 suítes / 488 testes** (478 na
+  entrega + 10 da rodada 1). Decisões D70–D88. O histórico é uma tela **dentro da aba** (sem rota/deep link) — o id
+  opaco não vai para URL.
+- F1-T06-mobile (rodada 1): `LancamentosScreen` descarta conta/categoria no 404 e recarrega uma vez; `CampoData`
+  ganhou `onValidade` aditivo (data parcial bloqueia o filtro); `FilterChip` ganhou `minHeight` (sheets usam
+  `tokens.touch`); `AppBottomSheet` ganhou `KeyboardAvoidingView`; `HistoricoLancamentoScreen` registra
+  `BackHandler` com `useFocusEffect`. Testes: 404 conta/categoria/4xx persistente, data parcial, par parcial com
+  `temMais` e após "Carregar mais" (domínio + tela), 401 no "Carregar mais" da consulta/histórico, retentativa
+  manual do lote após erro de rede e "Voltar" do Android. Decisões D81–D88.
 - F1-T06-mobile (revisão): conferir o contrato do lote sem `Idempotency-Key` (D189), o teto de 100 e a natureza
   única (D199), a recarga da primeira página após escrita/lote (D193), o "Carregar mais" sem duplicar e o
   histórico sem IP/UA; o R21 (access log) não muda nesta tarefa.

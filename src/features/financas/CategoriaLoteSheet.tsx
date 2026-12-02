@@ -67,6 +67,7 @@ export function CategoriaLoteSheet({
           {disponiveis.map(categoria => {
             const caminho = caminhoCategoria(categorias, categoria.id) ?? categoria.nome;
             return <FilterChip key={categoria.id} title={caminho} role="radio"
+              minHeight={tokens.touch}
               selected={categoriaId === categoria.id}
               onPress={() => { setCategoriaId(categoria.id); setTentou(false); }} />;
           })}

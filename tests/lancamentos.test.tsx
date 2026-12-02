@@ -296,11 +296,14 @@ describe('LancamentosScreen — lista', () => {
 
     await screen.findByText(
       'Não foi possível falar com o servidor. Verifique sua conexão e tente novamente.');
-    // Sem a carga conjunta não há lista nem formulário com selects incompletos.
+    // Sem a carga conjunta não há lista nem formulário com selects incompletos: "Novo" fica desabilitado (D34).
     expect(screen.queryByText('Almoço')).toBeNull();
-    expect(screen.queryByLabelText('Novo')).toBeTruthy();
+    expect(screen.getByLabelText('Novo').props.accessibilityState)
+      .toMatchObject({ disabled: true });
     fireEvent.press(screen.getByLabelText('Tentar novamente'));
     await screen.findByText('Almoço');
+    expect(screen.getByLabelText('Novo').props.accessibilityState)
+      .toMatchObject({ disabled: false });
     expect(chamadas).toBe(2);
   });
 

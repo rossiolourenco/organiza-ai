@@ -1051,3 +1051,110 @@
   100 itens e hits de toque) segue com o dono; o 429 continua por instância (DD-02) e os gaps de 401 dos
   providers/cache/backup seguem com **F1-T10-mobile/3.4/LGPD**.
 - **Motivo:** registrar o que não foi provado evita promoção sem prova e deixa as tarefas donas explícitas.
+
+## Correções da revisão/auditoria da F1-T06-mobile (rodada 1, 2026-12-01)
+
+> `reviewer`: **aprovado com ressalvas** (2 médios + baixos 4–7); `security-auditor`: **sem achado
+> bloqueante/alto** (2 baixos de prova). Correções em um commit, sem enfraquecer teste e sem tocar em backend/
+> banco/rotas/Tarefas/web.
+
+### D81 — 404 de filtro: descarta conta/categoria, recarrega uma vez e nunca deixa a tela presa
+- **Contexto:** um 404 da consulta com `contaId`/`categoriaId` (registro excluído/outro espaço) colocava a tela em
+  `erroCarga`, que escondia a `FlatList` (inclusive o card "Filtros aplicados") e desabilitava "Filtros"/"Novo";
+  o retry repetia o mesmo 404. O web já descartava o recorte de link (D206/D207) e avisava.
+- **Opções:** (a) só trocar a mensagem; (b) manter o 404 e deixar o usuário abrir "Filtros" para limpar; (c)
+  descartar o recorte de conta/categoria, recarregar **uma** vez e explicar, mantendo saídas sempre disponíveis.
+- **Escolha:** (c). `carregar` ganhou `opcoes { preservarMensagem?, descartarRecorteEm404? }`; no 404 com
+  conta/categoria ele zera **os dois** ids, limpa a seleção, chama a recarga uma vez com
+  `descartarRecorteEm404: false` e `preservarMensagem: true` (sem laço) e registra em `erro` qual filtro caiu
+  ("Não encontramos a conta/categoria do filtro. O recorte foi removido e a lista, recarregada."). O botão
+  **"Filtros" do header não depende mais de `erroCarga`** (só de `acoesBloqueadas`/formulário aberto) e, quando há
+  filtros aplicados, o `ErrorState` mostra **"Limpar filtros"**. "Novo" continua desabilitado em `erroCarga` (sem
+  listas não há formulário completo).
+- **Motivo:** o usuário sempre tem uma saída (aplicar outro recorte ou limpar), o 404 de um filtro morto não vira
+  um beco sem saída e o retry deixa de repetir o erro. A recarga única evita laço; um segundo 404 (ex.: flag
+  desligada) mostra o erro e não descarta mais nada. O descarte dispara em qualquer 404 da carga conjunta (a
+  consulta e as listas vão no mesmo `Promise.all` e não há como distinguir a origem) — uma tentativa só.
+
+### D82 — Par de transferência dividido entre páginas: "pode estar na próxima página"; histórico só com o par
+- **Contexto:** um par cortado pelo cursor aparecia como `parcial` com o texto "a outra perna não veio na lista…
+  avise o suporte"; o histórico abria a perna única. O par é uma unidade (`grupoId`) e a mensagem não apontava a
+  ação certa ("Carregar mais").
+- **Opções:** (a) buscar a perna por `grupoId` numa rota nova; (b) só mudar o texto; (c) texto correto conforme
+  `temMais` + manter as ações de par desabilitadas até o par aparecer.
+- **Escolha:** (c). Domínio `avisoTransferenciaParcial(haMaisPaginas)`: com `temMais`, "a outra perna pode estar na
+  próxima página. Carregue mais lançamentos para completar o par"; sem `temMais`, "pode estar fora dos filtros
+  aplicados. Ajuste os filtros ou recarregue a lista"; **nunca** "suporte". `LinhaTransferencia` recebe
+  `haMaisPaginas={temMais}`; editar/excluir continuam desabilitados (par não completo) e o **histórico passa a
+  ficar desabilitado enquanto `estado === 'parcial'`** (habilitado no `completa` e no `divergente`, que tem o par
+  carregado). Resolver a perna por `grupoId` exigiria **rota nova** — fora do escopo; registrado em D88.
+- **Motivo:** a orientação casa com o que o usuário pode fazer na própria tela e o par nunca é tratado como
+  lançamento simples. Esconder a linha perderia dado; habilitar o histórico de meia unidade contradizia a RN-021.
+
+### D83 — Data parcial no filtro bloqueia "Aplicar" (prop aditiva no `CampoData`)
+- **Contexto:** o `CampoData` emite `null` para uma data parcial e sinaliza "Data inválida." só no `blur`; o
+  "Aplicar filtros" fechava/aplicava **sem** o período, transformando uma data incompleta em "sem filtro".
+- **Opções:** (a) mudar o default do `CampoData` (afeta o formulário de lançamento); (b) prop aditiva
+  `onValidade` chamada pelo campo e bloqueio no sheet; (c) validar no `onAplicar` com o texto do campo (não
+  exposto).
+- **Escolha:** (b). `CampoData` ganhou `onValidade?: (invalida: boolean) => void` (efeito sobre o texto exibido:
+  vazio = válido; qualquer texto que não feche `dd/mm/aaaa` = inválido), **sem mudar o comportamento de quem não
+  passa a prop** (o formulário de lançamento continua com a validação `data === null`). O sheet acompanha
+  `deIncompleta`/`ateIncompleta`, mostra "Informe a data completa (dd/mm/aaaa) ou deixe o campo em branco." no
+  campo e desabilita "Aplicar filtros"; `aplicar()` também retorna cedo (defesa).
+- **Motivo:** uma data incompleta nunca vira "sem período" em silêncio, e o campo compartilhado não muda de
+  semântica para as outras telas.
+
+### D84 — Alvos de toque ≥44 px nos controles novos
+- **Contexto:** `FilterChip` tem `minHeight` 38 e os botões `compact` 40; os chips dos filtros e a barra de seleção
+  são controles novos de Finanças (WCAG 2.5.5/2.5.8).
+- **Escolha:** `FilterChip` ganhou `minHeight?: number` (padrão **38 preservado** — Tarefas usa); os chips de
+  `FiltrosLancamentosSheet`/`CategoriaLoteSheet` passam `tokens.touch` (48). Na barra de seleção e nos botões
+  "Filtros"/"Selecionar/Concluir seleção" o `compact` continua, mas com `style={{ minHeight: tokens.touch }}` (o
+  padrão global do `compact` não muda). `tokens.touch` é 48, acima dos 44 pedidos.
+- **Motivo:** alvos confortáveis só nas telas novas, sem regressão visual em Tarefas. O repositório não tem teste
+  de estilo; a cobertura fica com o visual em aparelho (pendência do dono) e a convenção registrada aqui.
+
+### D85 — Teclado no bottom sheet
+- **Escolha:** `AppBottomSheet` passou a envolver o overlay em `KeyboardAvoidingView` (`padding` no iOS; Android
+  usa o resize da janela), de forma **aditiva**. `ConfirmDialog` usa o mesmo componente, mas não tem campos — sem
+  mudança de comportamento. O `ScrollView` já tem `keyboardShouldPersistTaps="handled"`.
+- **Motivo:** o teclado não deve cobrir o período/busca do sheet; a mudança é central e não duplica sheets. A
+  validação visual em aparelho físico (teclado sobre `CampoData`/`Input`, sheet pequeno) segue com o dono.
+
+### D86 — "Voltar" do Android fecha o histórico
+- **Contexto:** o histórico é uma tela própria **dentro da aba** (sem rota); o botão físico do Android sairia da
+  aba em vez de voltar à lista.
+- **Escolha:** `HistoricoLancamentoScreen` registra `BackHandler.addEventListener('hardwareBackPress', handler)`
+  em `useFocusEffect(useCallback(...))`, chama `onVoltar` e devolve `true` (evento consumido); o cleanup remove a
+  inscrição. O componente só é montado quando o histórico está ativo, então o efeito de foco cobre exatamente o
+  período visível; o "Voltar" do header continua chamando o mesmo `onVoltar`. O teste mocka `useFocusEffect` como
+  efeito (não há navegador no Jest) e invoca o handler capturado, provando `true` e a lista de volta.
+- **Motivo:** paridade com o botão físico sem criar rota/deep link; o `useFocusEffect` mantém o comportamento
+  correto se o histórico passar a ser uma rota no futuro.
+
+### D87 — Evidência e testes da rodada
+- **Escolha:** **10 testes novos** (478 → **488** em **40 suítes**), sem remover/afrouxar asserção: 404 de conta,
+  404 de categoria e 4xx persistente (com "Limpar filtros" no erro) em `tests/lancamentos-consulta.test.tsx`;
+  data parcial bloqueando o "Aplicar" no sheet; par parcial com `temMais` completando ao "Carregar mais" e
+  histórico/edição liberados, em `tests/transferencias.test.tsx`; texto do aviso parcial no domínio em
+  `tests/transferencias-dominio.test.ts`; 401 no "Carregar mais" da consulta; 401 no "Carregar mais" do
+  histórico; retentativa manual do lote após erro de rede (409 com a versão velha, sem reenvio automático); e
+  "Voltar" do Android no histórico. A asserção fraca de `tests/lancamentos.test.tsx` virou
+  `accessibilityState.disabled === true` no erro e `false` após o retry (D34); o teste de par parcial existente
+  passou a checar o texto novo e o histórico desabilitado.
+- **Evidência:** `npm run verify` **full verde** em 2026-12-01 — **40 suítes / 488 testes**, typecheck, lint e
+  export Web/iOS/Android; sem dependência nova e sem arquivo do web editado.
+- **Motivo:** cada achado tem prova observável; a contagem sobe só com comportamento novo.
+
+### D88 — Pendências da rodada
+- **Perna por `grupoId`:** um par `parcial` que não se completa nem com "Carregar mais"/filtros continua visível,
+  mas sem editar/excluir/histórico (a unidade é o par). Resolver a perna exigiria rota nova (ex.:
+  `GET /transferencias/{grupoId}`) — **F1-T04/T10**, fora desta correção.
+- **Retentativa do lote:** após erro de rede a seleção é mantida e a retentativa é **manual**; com as versões
+  lidas ela vira 409 (nada é reenviado automaticamente) e a tela limpa/recarrega. Não há fila offline.
+- **404 de filtro:** o descarte é uma tentativa única e também ocorre se o 404 vier da flag desligada (as listas
+  vão no mesmo `Promise.all`); um segundo 404 mostra o erro, sem laço. A rota legada/teto/`Deprecation` seguem
+  para a F1-T10; `AJUSTE` continua fechado até a F1-T07-mobile; R21 (access log) não muda.
+- **Aparelho físico:** teclado sobre os sheets (D85), alvos de toque (D84), leitor de tela, seleção com 100 itens e
+  "Voltar" físico (D86) continuam com o dono; os testes cobrem comportamento, não o visual.

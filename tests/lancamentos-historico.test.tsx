@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { BackHandler } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -14,12 +15,18 @@ import {
   CategoriaFinanceira, ContaFinanceira, EventoHistoricoLancamento, LancamentoFinanceiro,
 } from '../src/types/financas';
 
-jest.mock('expo-router', () => ({
-  useRouter: () => ({
-    push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true,
-  }),
-  usePathname: () => '/financas/lancamentos',
-}));
+jest.mock('expo-router', () => {
+  // O histórico usa `useFocusEffect` para o "Voltar" do Android; sem navegador no teste, o efeito vira um
+  // `useEffect` comum (o componente só é montado quando a tela está ativa).
+  const { useEffect } = jest.requireActual<typeof import('react')>('react');
+  return {
+    useRouter: () => ({
+      push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true,
+    }),
+    usePathname: () => '/financas/lancamentos',
+    useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),
+  };
+});
 
 jest.mock('../src/services/sessionStorage', () => ({
   sessionStorage: { read: jest.fn(async () => null), write: jest.fn(async () => undefined) },
@@ -305,6 +312,54 @@ describe('LancamentosScreen — histórico em tela própria', () => {
 
     await screen.findByText('Almoço');
     expect(urlsDeConsulta()).toHaveLength(consultasAntes);
+  });
+
+  it('o botão Voltar do Android fecha o histórico e consome o evento', async () => {
+    const adicionar = jest.spyOn(BackHandler, 'addEventListener');
+    try {
+      comHistorico(async () => resposta({
+        itens: [alteracao], proximoCursor: null, temMais: false,
+      }));
+      renderLancamentos();
+
+      await screen.findByText('Almoço');
+      fireEvent.press(screen.getByLabelText('Histórico do lançamento Almoço'));
+      await screen.findByText('Histórico de Almoço');
+
+      const chamada = adicionar.mock.calls.find(([evento]) => evento === 'hardwareBackPress');
+      expect(chamada).toBeTruthy();
+      const tratar = chamada?.[1];
+      let tratado: boolean | null | undefined = false;
+      act(() => { tratado = tratar?.(); });
+
+      expect(tratado).toBe(true);
+      await screen.findByText('Almoço');
+      expect(screen.queryByText('Histórico de Almoço')).toBeNull();
+    } finally {
+      adicionar.mockRestore();
+    }
+  });
+
+  it('401 no "Carregar mais" do histórico encerra a sessão e não busca outra página', async () => {
+    let chamadas = 0;
+    comHistorico(async () => {
+      chamadas += 1;
+      if (chamadas === 1) {
+        return resposta({ itens: [alteracao], proximoCursor: '901', temMais: true });
+      }
+      return resposta({ code: 'NAO_AUTENTICADO' }, 401);
+    });
+    renderLancamentos();
+
+    await screen.findByText('Almoço');
+    fireEvent.press(screen.getByLabelText('Histórico do lançamento Almoço'));
+    await screen.findByText('Histórico de Almoço');
+    fireEvent.press(screen.getByLabelText('Carregar mais histórico'));
+
+    await waitFor(() => expect(sessionStorage.write).toHaveBeenCalledWith(null));
+    expect(chamadas).toBe(2);
+    expect(screen.queryByText('Histórico de Almoço')).toBeNull();
+    expect(screen.queryByText('Alterado')).toBeNull();
   });
 
   it('não grava histórico em AsyncStorage/SecureStore', async () => {

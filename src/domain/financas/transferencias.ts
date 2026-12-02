@@ -148,6 +148,21 @@ function estadoDoPar(
 }
 
 /**
+ * Aviso da perna parcial (D134/D198): nunca afirma que o dado está corrompido nem manda procurar suporte.
+ *
+ * Com `temMais`, a outra perna pode estar na **próxima página** (o par pode ter sido cortado pelo cursor); sem
+ * próxima página, ela pode estar **fora dos filtros aplicados**. Editar/excluir/histórico continuam desabilitados
+ * até o par aparecer (a unidade é o `grupoId`); resolver a perna por `grupoId` exigiria rota nova (pendência).
+ */
+export function avisoTransferenciaParcial(haMaisPaginas: boolean): string {
+  return haMaisPaginas
+    ? 'Par incompleto: a outra perna pode estar na próxima página. '
+      + 'Carregue mais lançamentos para completar o par.'
+    : 'Par incompleto: a outra perna pode estar fora dos filtros aplicados. '
+      + 'Ajuste os filtros ou recarregue a lista.';
+}
+
+/**
  * Contas oferecidas no formulário de transferência: só as ativas, **mais** as que a transferência em
  * edição já usa (RF-09/D77 — manter a histórica é permitido; trocar para uma arquivada é 409).
  */

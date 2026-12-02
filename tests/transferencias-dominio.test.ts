@@ -1,5 +1,5 @@
 import {
-  agruparLancamentos, avisoMoedasDiferentes, contasParaTransferencia,
+  agruparLancamentos, avisoMoedasDiferentes, avisoTransferenciaParcial, contasParaTransferencia,
   direcaoTransferenciaValida, uuidValido,
 } from '../src/domain/financas/transferencias';
 import {
@@ -155,6 +155,18 @@ describe('agruparLancamentos', () => {
   it('nunca transforma perna de transferência em receita/despesa', () => {
     const linhas = agruparLancamentos([perna('SAIDA', 12)]);
     expect(linhas.every(linha => linha.tipo === 'TRANSFERENCIA')).toBe(true);
+  });
+
+  it('explica a perna parcial pela próxima página ou pelos filtros, nunca por suporte', () => {
+    const comMais = avisoTransferenciaParcial(true);
+    expect(comMais).toContain('pode estar na próxima página');
+    expect(comMais).toContain('Carregue mais lançamentos');
+    expect(comMais).not.toMatch(/suporte/i);
+
+    const semMais = avisoTransferenciaParcial(false);
+    expect(semMais).toContain('pode estar fora dos filtros aplicados');
+    expect(semMais).toContain('Ajuste os filtros');
+    expect(semMais).not.toMatch(/suporte/i);
   });
 });
 

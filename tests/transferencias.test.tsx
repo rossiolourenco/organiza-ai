@@ -264,13 +264,17 @@ describe('LancamentosScreen — transferência consolidada', () => {
     await screen.findByText('Para a poupança');
     expect(screen.getByText('Par incompleto')).toBeTruthy();
     expect(screen.getByText(
-      'Par incompleto: a outra perna não veio na lista. Recarregue a lista e tente de novo; se '
-      + 'persistir, avise o suporte.')).toBeTruthy();
+      'Par incompleto: a outra perna pode estar fora dos filtros aplicados. '
+      + 'Ajuste os filtros ou recarregue a lista.')).toBeTruthy();
+    expect(screen.queryByText(/suporte/i)).toBeNull();
     expect(screen.getByLabelText(
       'Editar transferência Para a poupança (Conta corrente → —, 05/12/2026)',
     ).props.accessibilityState).toMatchObject({ disabled: true });
     expect(screen.getByLabelText(
       'Excluir transferência Para a poupança (Conta corrente → —, 05/12/2026)',
+    ).props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.getByLabelText(
+      'Histórico da transferência Para a poupança (Conta corrente → —, 05/12/2026)',
     ).props.accessibilityState).toMatchObject({ disabled: true });
   });
 
@@ -291,7 +295,7 @@ describe('LancamentosScreen — transferência consolidada', () => {
       .toMatchObject({ disabled: true });
   });
 
-  it('não exclui par parcial: a ação fica desabilitada e nenhum DELETE é disparado', async () => {
+  it('não exclui nem abre histórico de par parcial: as ações ficam desabilitadas e nenhum DELETE é disparado', async () => {
     let deletes = 0;
     comModulos(async (_url, options) => {
       if (options.method === 'DELETE') {
@@ -307,12 +311,54 @@ describe('LancamentosScreen — transferência consolidada', () => {
     renderLancamentos();
 
     await screen.findByText('Para a poupança');
+    // Sem próxima página: a perna ausente pode estar fora dos filtros — nunca "avise o suporte".
+    expect(screen.getByText(
+      'Par incompleto: a outra perna pode estar fora dos filtros aplicados. '
+      + 'Ajuste os filtros ou recarregue a lista.')).toBeTruthy();
+    expect(screen.queryByText(/suporte/i)).toBeNull();
+
     const excluir = screen.getByLabelText(/^Excluir transferência /);
     expect(excluir.props.accessibilityState).toMatchObject({ disabled: true });
+    const historico = screen.getByLabelText(/^Histórico da transferência /);
+    expect(historico.props.accessibilityState).toMatchObject({ disabled: true });
     fireEvent.press(excluir);
+    fireEvent.press(historico);
 
     expect(screen.queryByText('Excluir transferência?')).toBeNull();
+    expect(screen.queryByText('Histórico de Para a poupança')).toBeNull();
     expect(deletes).toBe(0);
+  });
+
+  it('par parcial com próxima página pede "Carregar mais" e completar o par libera o histórico', async () => {
+    let pagina = 0;
+    comModulos(async (url) => {
+      if (url.includes('/api/financas/lancamentos/consulta')) {
+        pagina += 1;
+        return pagina === 1
+          ? resposta(consulta([saida], { proximoCursor: 'c1', temMais: true }))
+          : resposta(consulta([entrada]));
+      }
+      if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) {
+        return resposta([corrente, poupanca]);
+      }
+      return resposta([alimentacao, restaurante]);
+    });
+    renderLancamentos();
+
+    await screen.findByText('Para a poupança');
+    expect(screen.getByText(
+      'Par incompleto: a outra perna pode estar na próxima página. '
+      + 'Carregue mais lançamentos para completar o par.')).toBeTruthy();
+    expect(screen.queryByText(/suporte/i)).toBeNull();
+    expect(screen.getByLabelText(/^Histórico da transferência /).props.accessibilityState)
+      .toMatchObject({ disabled: true });
+
+    fireEvent.press(screen.getByLabelText('Carregar mais lançamentos'));
+    await waitFor(() => expect(screen.queryByText(/Par incompleto/)).toBeNull());
+    expect(screen.getByLabelText(/^Histórico da transferência /).props.accessibilityState)
+      .toMatchObject({ disabled: false });
+    expect(screen.getByLabelText(/^Excluir transferência /).props.accessibilityState)
+      .toMatchObject({ disabled: false });
   });
 
   it('mostra pendente quando pagoEm é nulo e a conta arquivada usada pelo histórico', async () => {
