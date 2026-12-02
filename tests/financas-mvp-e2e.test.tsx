@@ -51,6 +51,14 @@ const TS = '2026-11-29T15:04:05.123456Z';
 const HOJE_SERVIDOR = '2026-11-29';
 const GRUPO_TRANSFERENCIA = '11111111-1111-4111-8111-111111111111';
 const BASE = `${API_ORIGIN}/api/financas`;
+/**
+ * Saldos do card **não derivados** do saldo inicial: uma regressão que somasse no cliente ou trocasse
+ * realizado×previsto não pode passar. A conta corrente tem inicial 100000, realizado 90000 e previsto
+ * 95000; os totais (90000/95000) são literais e não a soma dos iniciais.
+ */
+const SALDO_REALIZADO = 90000;
+const SALDO_PREVISTO = 95000;
+const NOME_CONTA_SALDO = 'Conta corrente';
 
 const fetchMock = jest.fn();
 
@@ -268,21 +276,25 @@ function iniciarServidor(opcoes: OpcoesServidor = {}) {
   }
 
   function saldosDoEspaco() {
-    const contas = estado.contas.map(item => ({
-      contaId: item.id,
-      nome: item.nome,
-      tipo: item.tipo,
-      moeda: item.moeda,
-      arquivada: item.arquivada,
-      saldoInicialCentavos: item.saldoInicialCentavos,
-      dataSaldoInicial: item.dataSaldoInicial,
-      saldoRealizadoCentavos: item.saldoInicialCentavos,
-      saldoPrevistoCentavos: item.saldoInicialCentavos,
-    }));
-    const total = estado.contas.reduce((soma, item) => soma + item.saldoInicialCentavos, 0);
+    const contas = estado.contas.map(item => {
+      const comSaldo = item.nome === NOME_CONTA_SALDO;
+      return {
+        contaId: item.id,
+        nome: item.nome,
+        tipo: item.tipo,
+        moeda: item.moeda,
+        arquivada: item.arquivada,
+        saldoInicialCentavos: item.saldoInicialCentavos,
+        dataSaldoInicial: item.dataSaldoInicial,
+        saldoRealizadoCentavos: comSaldo ? SALDO_REALIZADO : 0,
+        saldoPrevistoCentavos: comSaldo ? SALDO_PREVISTO : 0,
+      };
+    });
+    const temContaComSaldo = estado.contas.some(item => item.nome === NOME_CONTA_SALDO);
     return {
       hoje: HOJE_SERVIDOR, data: HOJE_SERVIDOR, moeda: 'BRL', contas,
-      totalRealizadoCentavos: total, totalPrevistoCentavos: total,
+      totalRealizadoCentavos: temContaComSaldo ? SALDO_REALIZADO : 0,
+      totalPrevistoCentavos: temContaComSaldo ? SALDO_PREVISTO : 0,
     };
   }
 
@@ -291,16 +303,30 @@ function iniciarServidor(opcoes: OpcoesServidor = {}) {
     const metodo = (init.method ?? 'GET').toUpperCase();
 
     if (url.endsWith('/api/modulos')) {
+      if (metodo !== 'GET') throw new Error(`Método inesperado em /modulos: ${metodo}`);
       return resposta({ tarefas: true, financas: opcoes.financasDesligada !== true });
     }
-    if (url.endsWith('/api/financas/resumo')) {
+    if (url === `${BASE}/resumo`) {
+      if (metodo !== 'GET') throw new Error(`Método inesperado em /resumo: ${metodo}`);
       return opcoes.resumo401
         ? resposta({ code: 'NAO_AUTENTICADO', message: 'Sessão expirada.' }, 401)
         : resposta(resumoDoEspaco());
     }
-    if (url.includes('/api/financas/saldos')) return resposta(saldosDoEspaco());
+    if (url.startsWith(`${BASE}/saldos?`)) {
+      if (metodo !== 'GET') throw new Error(`Método inesperado em /saldos: ${metodo}`);
+      const query = url.slice(`${BASE}/saldos?incluirArquivadas=`.length);
+      if (!url.startsWith(`${BASE}/saldos?incluirArquivadas=`)
+        || !/^(true|false)(&data=\d{4}-\d{2}-\d{2})?$/.test(query)) {
+        throw new Error(`Query inesperada em /saldos: ${url}`);
+      }
+      return resposta(saldosDoEspaco());
+    }
 
     if (url.includes('/api/financas/lancamentos/consulta')) {
+      if (metodo !== 'GET') throw new Error(`Método inesperado na consulta: ${metodo}`);
+      if (!url.startsWith(`${BASE}/lancamentos/consulta?limite=50`)) {
+        throw new Error(`Query inesperada na consulta: ${url}`);
+      }
       registros.consultas.push(url);
       return resposta(paginaDaConsulta(url));
     }
@@ -328,6 +354,10 @@ function iniciarServidor(opcoes: OpcoesServidor = {}) {
       return resposta({ afetados: itens.length });
     }
     if (url.includes('/historico')) {
+      if (metodo !== 'GET') throw new Error(`Método inesperado no histórico: ${metodo}`);
+      if (!url.startsWith(`${BASE}/lancamentos/`) || !url.includes('/historico?limite=50')) {
+        throw new Error(`URL inesperada no histórico: ${url}`);
+      }
       registros.historicos.push(url);
       return resposta({
         itens: [{
@@ -365,7 +395,12 @@ function iniciarServidor(opcoes: OpcoesServidor = {}) {
       return resposta(criado, 201);
     }
 
-    if (url.includes('/api/financas/contas?') && metodo === 'GET') {
+    if (url.includes('/api/financas/contas?')) {
+      if (metodo !== 'GET') throw new Error(`Método inesperado em /contas: ${metodo}`);
+      if (url !== `${BASE}/contas?incluirArquivadas=true`
+        && url !== `${BASE}/contas?incluirArquivadas=false`) {
+        throw new Error(`Query inesperada em /contas: ${url}`);
+      }
       registros.contasGet += 1;
       return resposta(estado.contas);
     }
@@ -388,6 +423,26 @@ function iniciarServidor(opcoes: OpcoesServidor = {}) {
     if (url.includes('/api/financas/contas/') && metodo === 'PUT') {
       const corpo = corpoDe(init);
       registros.putsConta.push({ url, corpo, chave: chaveDe(init) });
+      const camposPermitidos = [
+        'nome', 'tipo', 'saldoInicialCentavos', 'dataSaldoInicial', 'cor', 'icone', 'versao',
+      ];
+      const extra = Object.keys(corpo).find(campo => !camposPermitidos.includes(campo));
+      const tipos = ['CORRENTE', 'POUPANCA', 'CARTEIRA', 'INVESTIMENTO', 'OUTRA'];
+      const corpoInvalido = extra !== undefined
+        || typeof corpo.nome !== 'string' || corpo.nome.trim() === ''
+        || typeof corpo.tipo !== 'string' || !tipos.includes(corpo.tipo)
+        || typeof corpo.saldoInicialCentavos !== 'number'
+        || !Number.isSafeInteger(corpo.saldoInicialCentavos)
+        || typeof corpo.dataSaldoInicial !== 'string'
+        || (corpo.cor !== null && typeof corpo.cor !== 'string')
+        || (corpo.icone !== null && typeof corpo.icone !== 'string')
+        || typeof corpo.versao !== 'number' || !Number.isSafeInteger(corpo.versao);
+      if (corpoInvalido) {
+        return resposta({
+          code: 'DADOS_INVALIDOS',
+          message: 'Confira os dados informados e tente novamente.',
+        }, 400);
+      }
       if (opcoes.conta409) {
         return resposta({
           code: 'CONFLITO_CONCORRENCIA',
@@ -397,7 +452,12 @@ function iniciarServidor(opcoes: OpcoesServidor = {}) {
       return resposta(estado.contas[0] ?? corrente);
     }
 
-    if (url.includes('/api/financas/categorias?') && metodo === 'GET') {
+    if (url.includes('/api/financas/categorias?')) {
+      if (metodo !== 'GET') throw new Error(`Método inesperado em /categorias: ${metodo}`);
+      if (url !== `${BASE}/categorias?incluirArquivadas=true`
+        && url !== `${BASE}/categorias?incluirArquivadas=false`) {
+        throw new Error(`Query inesperada em /categorias: ${url}`);
+      }
       return resposta(estado.categorias);
     }
     if (url.endsWith('/api/financas/categorias') && metodo === 'POST') {
@@ -574,9 +634,12 @@ test('fluxo do MVP: seletor/flag → Resumo → Contas → Categorias → Lança
   });
   expect(registros.postsConta[0].chave).toBeTruthy();
   expect(registros.postsConta[0].corpo).not.toHaveProperty('moeda');
-  expect(screen.getByText('Realizado em 29/11/2026')).toBeTruthy();
+  await screen.findByText('Realizado em 29/11/2026');
   expect(screen.getByText('Previsto em 29/11/2026')).toBeTruthy();
-  expect(screen.getAllByText('R$ 1.000,00')).toHaveLength(3);
+  expect(screen.getByText('Realizado R$ 900,00 · Previsto R$ 950,00')).toBeTruthy();
+  expect(screen.getAllByText('R$ 1.000,00')).toHaveLength(1);
+  await screen.findByText('R$ 900,00');
+  expect(screen.getByText('R$ 950,00')).toBeTruthy();
   await criarConta('Poupança', '0');
   const contaPoupanca = estado.contas[1];
   expect(registros.postsConta[1].corpo).toEqual({
@@ -585,7 +648,9 @@ test('fluxo do MVP: seletor/flag → Resumo → Contas → Categorias → Lança
   });
   expect(registros.postsConta[1].chave).toBeTruthy();
   expect(registros.postsConta[1].chave).not.toBe(registros.postsConta[0].chave);
-  expect(screen.getByText('Realizado R$ 0,00 · Previsto R$ 0,00')).toBeTruthy();
+  await screen.findByText('Realizado R$ 0,00 · Previsto R$ 0,00');
+  expect(screen.getByText('R$ 900,00')).toBeTruthy();
+  expect(screen.getByText('R$ 950,00')).toBeTruthy();
   fireEvent.press(screen.getByLabelText('Planejar — aba'));
   await waitFor(() => expect(navigation.getPathname()).toBe('/financas/planejar'));
 
@@ -735,6 +800,7 @@ test('fluxo do MVP: seletor/flag → Resumo → Contas → Categorias → Lança
   // Aba "+" (lançamento rápido): despesa pendente com a conta/categoria escolhidas.
   fireEvent.press(screen.getByLabelText('Lançamento rápido — aba'));
   await screen.findByText('Lançamento rápido');
+  await screen.findByLabelText('Descrição');
   fireEvent.changeText(screen.getByLabelText('Descrição'), 'Café');
   fireEvent.changeText(screen.getByLabelText('Valor do lançamento'), '12,50');
   fireEvent.press(screen.getByLabelText('Conta Conta corrente'));
@@ -792,9 +858,14 @@ test('409 na edição concorrente de conta encerra o formulário e recarrega a l
 
   const [envio] = registros.putsConta;
   expect(envio.url).toBe(`${BASE}/contas/${corrente.id}`);
-  expect(envio.corpo).toMatchObject({ nome: 'Conta renomeada', versao: corrente.versao });
+  expect(envio.corpo).toEqual({
+    nome: 'Conta renomeada', tipo: 'CORRENTE', saldoInicialCentavos: 100000,
+    dataSaldoInicial: corrente.dataSaldoInicial, cor: null, icone: null, versao: corrente.versao,
+  });
   expect(envio.chave).toBeUndefined();
   expect(envio.corpo).not.toHaveProperty('moeda');
+  expect(envio.corpo).not.toHaveProperty('usuarioId');
+  expect(envio.corpo).not.toHaveProperty('espacoId');
   conferirArmazenamentoLimpo(setItem);
 }, 30000);
 
@@ -835,7 +906,7 @@ test('401 na leitura do resumo encerra a sessão e leva ao login sem expor o das
   conferirArmazenamentoLimpo(setItem);
 }, 30000);
 
-test('401 na escrita do lançamento rápido encerra a sessão e limpa o formulário', async () => {
+test('401 na escrita do lançamento rápido encerra a sessão e leva ao login', async () => {
   const setItem = jest.spyOn(AsyncStorage, 'setItem');
   const { registros } = iniciarServidor({
     contasIniciais: [corrente],
@@ -845,16 +916,30 @@ test('401 na escrita do lançamento rápido encerra a sessão e limpa o formulá
   renderRouter('./app', { initialUrl: '/financas/novoLancamento' });
 
   await screen.findByText('Novo lançamento');
+  await screen.findByLabelText('Descrição');
   fireEvent.changeText(screen.getByLabelText('Descrição'), 'Café');
   fireEvent.changeText(screen.getByLabelText('Valor do lançamento'), '12,50');
   fireEvent.press(screen.getByLabelText('Categoria Alimentação › Restaurante'));
   fireEvent.press(screen.getByLabelText('Salvar lançamento'));
 
   await screen.findByText('Bem-vindo de volta');
+  expect(screen.queryByText('Novo lançamento')).toBeNull();
   expect(registros.postsLancamento).toHaveLength(1);
   expect(registros.postsLancamento[0].chave).toBeTruthy();
   expect(sessionStorage.write).toHaveBeenCalledWith(null);
   conferirArmazenamentoLimpo(setItem);
+}, 30000);
+
+test('deep link /financas sem sessão não abre a casca e mostra o login (A7)', async () => {
+  iniciarServidor();
+  jest.mocked(sessionStorage.read).mockResolvedValue(null);
+  renderRouter('./app', { initialUrl: '/financas' });
+
+  await screen.findByText('Bem-vindo de volta');
+  expect(screen.queryByText('Quanto você tem hoje')).toBeNull();
+  const financeiras = fetchMock.mock.calls
+    .map(([url]) => String(url)).filter(url => url.includes('/api/financas'));
+  expect(financeiras).toHaveLength(0);
 }, 30000);
 
 test('flag desligada: /financas volta ao Início e nenhuma rota financeira é chamada', async () => {

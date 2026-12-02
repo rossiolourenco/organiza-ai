@@ -2,10 +2,11 @@
 
 > **Status: roteiro criado na F1-T10-mobile (2026-12-02) e NÃO executado nesta tarefa.** Nenhum item deste
 > documento foi verificado em aparelho físico no modo autônomo. Todos os itens continuam **pendentes do dono**
-> (mobile/QA/segurança) e são bloqueadores do release 4.0 enquanto não tiverem evidência registrada no §6.
+> (mobile/QA/segurança) e são bloqueadores do release 4.0 enquanto não tiverem evidência registrada no §11.
 >
 > O fluxo funcional de tela é **automatizado** por `tests/financas-mvp-e2e.test.tsx` (Jest + Testing Library,
-> árvore real de `app/`, `fetch` mockado no envelope do contrato) e entra no gate `npm run verify`. Este roteiro
+> árvore real de `app/`, `fetch` mockado no envelope do contrato) e entra no gate `npm run verify`. Isso é
+> evidência **parcial** do §9.1: a **execução do fluxo no aparelho** continua pendente do dono. Este roteiro
 > cobre **somente o que o aparelho prova** — configuração de build, comportamento do sistema operacional e
 > acessibilidade real — e não substitui o E2E automatizado nem o checklist `CHECKLIST-RELEASE-4.0.md` (§9–§10 do
 > repositório web, sem edição neste repositório).
@@ -16,12 +17,14 @@
   dono. Não publicar em loja: ensaio interno/TestFlight interno ou distribuição ad hoc.
 - **Ambiente de ensaio** com `app.modulos.financas.habilitado=true` e uma conta de teste (`@demo.invalid`). Nunca
   usar a conta de produção nem dados reais; a flag de produção **não** é ligada por este roteiro.
-- API de ensaio em **HTTPS oficial** (`https://organizaai.evox.net.br` ou host de ensaio com certificado válido).
-  Não usar a API de produção para o roteiro de escrita.
+- API de ensaio em **HTTPS**, em host de **staging/ensaio** com certificado válido e conta `@demo.invalid`.
+  **Nunca** usar a origem/API de produção, nem para leitura, nem para escrita; a flag de produção **não** é ligada
+  nem desligada por este roteiro.
 - Ter à mão: acesso ao console do build, um proxy HTTPS (ex.: Charles/Proxyman) para observar headers, um segundo
   aparelho iOS para o teste de restauração de backup e o gravador de tela do sistema para evidências.
 - Nada de `.env`, token, senha ou valor real em print/gravação. Os prints de tela entram na evidência **com os
-  valores de teste**, nunca com valores pessoais.
+  valores de teste**, nunca com valores pessoais. **Nunca copiar o valor do `Authorization`/Bearer para a
+  evidência**; registre só método, rota, host e status.
 - **Não** implementar/alterar código durante o roteiro; achado vira bug com dono, não correção silenciosa.
 
 ## 2. O que já é automatizado (não repetir aqui)
@@ -30,20 +33,24 @@
 
 1. seletor de módulo/flag (com a flag ligada; o caso desligado prova que `/financas` volta ao Início e nenhuma rota
    financeira é chamada) → Resumo (valores literais, arquivadas fora do total) → Planejar → Contas (criação com
-   `Idempotency-Key`, saldos realizado/previsto) → Categorias (subcategoria) → Lançamentos (receita/despesa,
-   transferência, ajuste, consulta com filtro, "Carregar mais", lote e histórico) → "+" (rápido) → Planejar;
-2. **401** na leitura do resumo e na escrita do rápido (sessão encerrada, login, formulário limpo);
+   `Idempotency-Key`, saldos realizado/previsto **distintos** do inicial) → Categorias (subcategoria) → Lançamentos
+   (receita/despesa, transferência, ajuste, consulta com filtro, "Carregar mais", lote e histórico) → "+" (rápido)
+   → Planejar;
+2. **401** na leitura do resumo e na escrita do rápido (sessão encerrada e redirecionamento ao login);
 3. **409** `CONFLITO_CONCORRENCIA` na edição de conta e no lote (edição encerrada/seleção limpa e recarga);
-4. **storage zero**: nenhum valor/nome/descrição financeira em `AsyncStorage`/`SecureStore`; a preferência
+4. **deep link `/financas` sem sessão** (A7): o `Stack.Protected`/guard do layout `(main)` leva ao login e nenhuma
+   rota financeira é chamada;
+5. **storage zero**: nenhum valor/nome/descrição financeira em `AsyncStorage`/`SecureStore`; a preferência
    `organiza-modulo-ativo` é a única chave não financeira do fluxo (e o foco do aparelho).
 
-O que **não** é coberto pelo automatizado: Tarefas não é exercitada de ponta a ponta neste arquivo (as suítes
-existentes e o gate cobrem); o backend é mockado (o E2E HTTP real é da `F1-T10-api`); renderização, teclado,
-leitor de tela e o sistema operacional só se provam no aparelho — é o que este roteiro faz.
+O que **não** é coberto pelo automatizado: **a execução do fluxo no aparelho (§9.1)** — renderização, teclado,
+leitor de tela, app switcher e o sistema operacional só se provam no aparelho, e o E2E Jest é evidência **parcial**
+do §9.1; Tarefas não é exercitada de ponta a ponta neste arquivo (as suítes existentes e o gate cobrem); o backend
+é mockado (o E2E HTTP real é da `F1-T10-api`).
 
 ## 3. M1 — ATS/HTTPS efetivos e ausência de campo livre de servidor (M8/M10, checklist §9.3 e §10.2)
 
-**Objetivo:** provar que o build de produção só fala HTTPS com a origem oficial e que não existe campo para o
+**Objetivo:** provar que o build de produção só fala HTTPS com a origem do **ensaio** e que não existe campo para o
 usuário digitar outro servidor/IP.
 
 1. Instalar o build de produção e entrar com a conta de teste. Conferir que a tela de login **não** tem campo
@@ -53,7 +60,7 @@ usuário digitar outro servidor/IP.
    **não** pode cair para HTTP nem para outro host. Registrar o erro na tela (mensagem genérica, sem detalhe
    interno).
 3. Sem o proxy, conferir no console do proxy (quando o certificado do proxy é confiado apenas para o ensaio) que
-   todas as chamadas vão para a origem HTTPS oficial, com `Authorization: Bearer` e sem `espacoId`/`usuarioId` na
+   todas as chamadas vão para a origem HTTPS do ensaio, com `Authorization: Bearer` e sem `espacoId`/`usuarioId` na
    URL financeira. **Na evidência, registre só método/rota/host — nunca copie o valor do token/Bearer.**
 4. No build iOS, inspecionar o `Info.plist` gerado (`NSAppTransportSecurity`): não pode haver
    `NSAllowsArbitraryLoads=true` nem exceção para domínio/IP. No Android, conferir o
@@ -181,13 +188,14 @@ de login. Estes itens **continuam pendentes do dono** e não foram validados nes
 
 | Item | Por que não é automatizado | Dono | Gatilho |
 |---|---|---|---|
+| **Fluxo do MVP no aparelho (§9.1)** | O E2E Jest cobre a parte funcional, mas não a execução no aparelho (layout real, teclado, leitor de tela e build); é evidência **parcial** | QA/produto | ensaio com a flag ligada; assinatura antes do 4.0 |
 | ATS/HTTPS efetivo e ausência de campo de servidor | Depende do `Info.plist`/manifest do build de produção e de proxy no aparelho | mobile/segurança | build 4.0 do app (§9.3, §10.2) |
 | Cache HTTP nativo | Depende do NSURLSession/OkHttp e do modo avião no aparelho | mobile/QA | ensaio com a flag ligada (§9.2, §10.4) |
 | Backup/restauração do token iOS | Depende de backup/restore real no iCloud/iTunes | mobile/segurança | build 4.0 e ensaio de restauração (§10.3) |
 | App switcher/screenshot (RA8) | Miniatura do sistema; proteção nativa exigiria dependência nova | produto/segurança | revisão do RA8 em F2/4.0 (§10.6) |
 | Teclado, Safe Area e leitor de tela | VoiceOver/TalkBack e layout real; os testes cobrem comportamento, não o visual | QA/acessibilidade | ensaio com a flag ligada (§9.1 visual) |
 | Hermes/sem Web Crypto (D7) | Build Hermes de produção; o fallback é exercitado nos testes, mas a ausência de Web Crypto é do runtime | mobile | build 4.0 (D7) |
-| 401 nos providers e limpeza de caches locais | Código pendente (SM10/SM12/SM14) e decisão LGPD; não é prova de aparelho | mobile/LGPD | tarefa de sessão/F1-T10 (dono) |
+| 401 nos providers e limpeza de caches locais | Código pendente (SM10/SM12/SM14) e decisão LGPD; não é prova de aparelho | mobile/3.4/LGPD | tarefa de sessão do núcleo/3.4 |
 | Pinning (R14) | Decisão do dono; não implementado | mobile/segurança | build 4.0 (§10.1) |
 | Flag em produção | Decisão do dono; este roteiro só usa ensaio | produto | checklist §4 |
 
@@ -197,9 +205,9 @@ de login. Estes itens **continuam pendentes do dono** e não foram validados nes
 |---|---|---|---|---|---|---|
 | | | | | | | |
 
-> A ausência de linha preenchida mantém **§9.2/§9.3 e §10 do checklist pendentes do dono**. Nenhum item deste
-> roteiro foi executado na F1-T10-mobile (modo autônomo, 2026-12-02); a evidência desta tarefa é o E2E automatizado
-> e o gate, não o aparelho.
+> A ausência de linha preenchida mantém **§9.1 (execução no aparelho), §9.2/§9.3 e §10 do checklist pendentes do
+> dono**. Nenhum item deste roteiro foi executado na F1-T10-mobile (modo autônomo, 2026-12-02); a evidência desta
+> tarefa é o E2E automatizado (**parcial** para §9.1) e o gate (§9.4), não o aparelho.
 
 ## 12. Referências
 

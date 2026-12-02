@@ -1584,10 +1584,10 @@
   (b) Detox/E2E nativo; (c) só o roteiro manual.
 - **Escolha:** (a). `tests/financas-mvp-e2e.test.tsx` monta os layouts, tabs e telas **de verdade** a partir de
   `./app` (sem recriar o mapa de rotas) e mocka só a borda HTTP com os corpos do contrato (`{itens,proximoCursor,
-  temMais}`, `{afetados}`, Problem Details). São **6 testes**: fluxo completo (seletor/flag → Resumo → Contas →
+  temMais}`, `{afetados}`, Problem Details). São **7 testes**: fluxo completo (seletor/flag → Resumo → Contas →
   Categorias → Lançamentos → consulta/filtro/"Carregar mais" → lote → histórico → "+" → Planejar), 409 na edição de
-  conta, 409 no lote, 401 na leitura do resumo, 401 na escrita do rápido e flag desligada (`/financas` volta ao
-  Início sem chamar rota financeira).
+  conta, 409 no lote, 401 na leitura do resumo, 401 na escrita do rápido, flag desligada (`/financas` volta ao
+  Início sem chamar rota financeira) e deep link `/financas` sem sessão (A7).
 - **Motivo:** (b) adicionaria dependência/build nativo e ficaria fora do gate local; (c) não protege contra
   regressão nem entra no `npm run verify`. O caminho escolhido exercita a navegação/abas reais, o contrato de rede
   (corpo exato, `Idempotency-Key`, `versao`, ausência de `usuarioId`/`espacoId`) e o estado da tela no mesmo teste,
@@ -1599,8 +1599,9 @@
 - **Escolha:** o resumo usa os valores do E2E da API (§12.2: 396000/231000/300000/176500/123500; arquivadas 1500;
   Moradia/Alimentação/Saúde; Aluguel/Freela) e a tela prova que **não** soma os blocos (a soma das ativas com as
   arquivadas, `R$ 3.975,00`, não aparece).
-  Contas são criadas de verdade pelo app (`Corrente` 100000 e `Poupança` 0) e o card mostra realizado/previsto
-  literais do servidor; a categoria `Restaurante` é criada como subcategoria de `Alimentação`; lançamentos
+  Contas são criadas de verdade pelo app (`Corrente` inicial 100000, realizado 90000 e previsto 95000; `Poupança`
+  0) e o card mostra os valores **literais e distintos** do inicial, com totais 90000/95000 (não a soma dos
+  iniciais); a categoria `Restaurante` é criada como subcategoria de `Alimentação`; lançamentos
   despesa/receita pagos, transferência e ajuste pendentes são criados e conferidos no corpo exato; a consulta é
   paginada com `cursor=cursor-2`, filtrada por `status=PENDENTE`, limpa de volta a `?limite=50`; o lote envia
   `{acao:'MARCAR_PENDENTE', itens:[{id, versao}]}` **sem** `Idempotency-Key`; o histórico lê `?limite=50`, mostra
@@ -1635,14 +1636,60 @@
 ### D129 — Fechamento da F1 mobile: evidência, status honesto e pendências do dono
 - **Contexto:** é a última parte `-mobile`; não pode promover status do threat model sem prova nem implementar
   decisões do dono (pinning/ATS/backup/blur/flag).
-- **Escolha:** `npm test -- --silent` fecha **49 suítes / 596 testes** (590 + 6 do E2E) e `npm run verify` full
+- **Escolha:** `npm test -- --silent` fecha **49 suítes / 597 testes** (590 + 7 do E2E) e `npm run verify` full
   (typecheck, lint, Jest e export Web/iOS/Android) fecha verde — os números finais estão no PROGRESS e no PR.
-  O checklist §9.1 (fluxo do MVP) e §9.4 (gate) passam a ter **evidência do app**; §9.2/§9.3 e §10 (R14/ATS/backup/
-  caches/guarda de build/revisão humana) **continuam pendentes do dono**, com dono/gatilho no roteiro e no threat
-  model. **Nenhum status** de M1/M2/M3/M5/M8/M10/SM10/SM11/SM12/SM14/RA5/RA6/RA7/RA8 foi promovido.
+  O checklist **§9.4 (gate)** passa a ter evidência real; **§9.1** tem apenas a **parte funcional automatizada**
+  (evidência **parcial**) e a **execução no aparelho** segue pendente do dono, junto de **§9.2/§9.3 e §10**
+  (R14/ATS/backup/caches/guarda de build/revisão humana), com dono/gatilho no roteiro e no threat model. **Nenhum status** de M1/M2/M3/M5/M8/M10/SM10/SM11/SM12/SM14/RA5/RA6/RA7/RA8 foi promovido.
   `FinancasPlaceholder.tsx` continua no repositório: a remoção física não é executada neste ambiente (o mesmo
   limite da D124); fica como pendência do dono. A flag `app.modulos.financas.habilitado` continua `false` em
   produção. Nenhuma dependência nova, nenhum arquivo do `organiza-ai-web` editado e nenhum arquivo de
   Tarefas/shell alterado.
 - **Motivo:** fecha a fase com prova observável e uma lista explícita do que depende de build/aparelho/decisão do
   dono, sem transformar risco aceito em mitigação.
+
+## F1-T10-mobile — rodada 1 de revisão/auditoria (2026-12-02)
+
+### D130 — §9.1 é evidência parcial: execução no aparelho continua pendente do dono
+- **Contexto (médio do reviewer):** o checklist §9.1 fala do **fluxo do MVP no aparelho**; o E2E Jest prova a parte
+  funcional, não a execução no dispositivo. Dizer que §9.1 estava “evidenciado” seria evidência falsa.
+- **Escolha:** `docs/PROGRESS.md`, `docs/financas/THREAT-MODEL-MOBILE.md` e `docs/financas/E2E-MOBILE.md` passam a
+  dizer que **§9.4 (gate)** tem evidência real e **§9.1** tem apenas a **parte funcional automatizada** (Jest),
+  evidência **parcial**. A **execução no aparelho** entra na mesma lista de pendências de **§9.2/§9.3 e §10**, com
+  dono (QA/produto/mobile) e gatilho (ensaio com a flag ligada/assinatura antes do 4.0).
+- **Motivo:** o modo autônomo não assina no lugar do dono; a evidência tem de corresponder ao item literal do
+  checklist.
+
+### D131 — Endurecimento do E2E: saldos não derivados, `PUT` completo validado no servidor falso e leituras estritas
+- **Contexto (médios/baixos do reviewer):** a fixture de saldos repetia o inicial em realizado/previsto (uma
+  regressão de soma/troca passaria), o `PUT` de conta usava `toMatchObject` e o 409 vinha antes de qualquer
+  validação de corpo, e as leituras do servidor falso aceitavam qualquer método/query.
+- **Escolha:** `saldosDoEspaco` passa a devolver **realizado 90000 e previsto 95000** para a Corrente (inicial
+  100000) e totais **90000/95000** — valores distintos e não deriváveis; o E2E confere as duas linhas e os dois
+  totais. O `PUT` de conta é comparado por `toEqual` (nome/tipo/saldo/data/cor/ícone/versão) e o handler valida o
+  corpo (sem `moeda`/`usuarioId`/`espacoId`) **antes** de responder 409. As leituras exigem `GET` em `/modulos`,
+  `/resumo`, `/saldos`, `/contas`, `/categorias`, `/consulta` e `/historico`, com a query mínima
+  (`incluirArquivadas`, `limite=50`) e lançam para método/rota inesperados. A aba "+" aguarda o campo de descrição
+  antes de digitar e as asserções de saldo esperam a recarga (`findByText`).
+- **Motivo:** cada asserção passa a falhar se o cliente somar/trocar valores, enviar campo fora do contrato ou usar
+  uma rota/método errado; a corrida de digitação deixa de ser possível.
+
+### D132 — A7 coberto por teste e fase dona do threat model reatribuída
+- **Contexto (médio/baixo do reviewer):** o A7 estava descrito como “guard só no layout `(main)`”, mas o guard real
+  é `Stack.Protected` + `if (!session)`; e as linhas de M1/M3/M5/M8/SM10/SM11/SM12/SM14/R14 ainda apontavam
+  `F1-T10-mobile` como fase dona, mesmo com a tarefa encerrada.
+- **Escolha:** novo teste em `tests/financas-mvp-e2e.test.tsx` prova que `/financas` sem sessão mostra o login, não
+  abre a casca e não chama rota financeira (A7 `[x]`, com a descrição corrigida). No threat model, as fases donas
+  passam a ser: **dono/3.4** (SM10/SM14/SM1/SM3/SM5), **mobile/segurança — build 4.0** (M8/R14/SM11/RA5/M9/RA1),
+  **LGPD** (SM12/RA6/SM4/RA2), **F2/4.0** (M5/SM8/RA8) e **servidor/ADR-0006 + F4** (M3); `F1-T10-mobile` fica
+  apenas no histórico da revisão (§6).
+- **Motivo:** elimina dono inexistente e mantém a rastreabilidade com dono/gatilho reais, sem promover status.
+
+### D133 — Evidência da rodada 1 e fechamento honesto
+- **Escolha:** `npm test -- --silent` fecha **49 suítes / 597 testes** (590 + 7 do E2E, com A7) e `npm run verify`
+  full (typecheck, lint, Jest e export Web/iOS/Android) fecha verde. O `PROGRESS` registra **F1-T10-mobile entregue
+  (🟨)** — partes técnicas fechadas, com **SM10/cache/backup/caches** e **§9.1 no aparelho** ainda com o dono
+  (3.4/LGPD/F2). `FinancasPlaceholder.tsx` continua no repositório (remoção física indisponível neste ambiente) e
+  a linha do PROGRESS deixa de prometer “remoção na F1-T10”, registrando dono/gatilho (próximo wrap-up/build 4.0).
+  A flag `app.modulos.financas.habilitado` continua `false` em produção.
+- **Motivo:** a rodada 1 corrige o que a evidência prometia a mais, sem enfraquecer teste e sem mudar contrato.
