@@ -1,7 +1,7 @@
 import { ApiError } from '../src/services/api';
 import {
   acoesEmLote, consultarLancamentos, historicoLancamento, lerAcaoLote, lerConsulta,
-  lerHistorico, LancamentoNaoSuportadoError,
+  lerHistorico,
 } from '../src/services/financas';
 import { FILTROS_VAZIOS } from '../src/domain/financas/consulta-lancamentos';
 import {
@@ -24,6 +24,7 @@ const lancamento: LancamentoFinanceiro = {
   categoriaId: 34,
   grupoTransferenciaId: null,
   direcaoTransferencia: null,
+  direcaoAjuste: null,
   observacao: 'Restaurante',
   versao: 0,
   criadoEm: '2026-11-29T15:04:05.123456Z',
@@ -92,7 +93,7 @@ describe('consultarLancamentos — query do contrato', () => {
       { filtros: { ...FILTROS_VAZIOS, contaId: 0 } },
       { filtros: { ...FILTROS_VAZIOS, categoriaId: -1 } },
       { filtros: { ...FILTROS_VAZIOS, status: 'X' as StatusLancamento } },
-      { filtros: { ...FILTROS_VAZIOS, tipo: 'AJUSTE' as TipoLancamento } },
+      { filtros: { ...FILTROS_VAZIOS, tipo: 'PAGAMENTO_FATURA' as TipoLancamento } },
       { filtros: { ...FILTROS_VAZIOS, texto: 'a'.repeat(101) } },
       { filtros: FILTROS_VAZIOS, opcoes: { limite: 0 } },
       { filtros: FILTROS_VAZIOS, opcoes: { limite: 101 } },
@@ -128,10 +129,15 @@ describe('lerConsulta — envelope e itens', () => {
     }
   });
 
-  it('mantém a falha fechada de AJUSTE também na consulta (até a F1-T07-mobile)', () => {
+  it('aceita AJUSTE na consulta (F1-T07) e exige direcaoAjuste no item', () => {
+    const ajuste = {
+      ...lancamento, tipo: 'AJUSTE', categoriaId: null, direcaoAjuste: 'NEGATIVO',
+    };
+    expect(lerConsulta({ itens: [ajuste], proximoCursor: null, temMais: false }).itens)
+      .toHaveLength(1);
     expect(() => lerConsulta({
-      itens: [{ ...lancamento, tipo: 'AJUSTE' }], proximoCursor: null, temMais: false,
-    })).toThrow(LancamentoNaoSuportadoError);
+      itens: [{ ...ajuste, direcaoAjuste: null }], proximoCursor: null, temMais: false,
+    })).toThrow('Resposta inesperada do servidor.');
   });
 });
 

@@ -24,6 +24,7 @@ export interface CampoHistorico {
 const CAMPOS_CONHECIDOS: readonly { campo: string; rotulo: string }[] = [
   { campo: 'tipo', rotulo: 'Tipo' },
   { campo: 'direcaoTransferencia', rotulo: 'Direção da transferência' },
+  { campo: 'direcaoAjuste', rotulo: 'Direção do ajuste' },
   { campo: 'descricao', rotulo: 'Descrição' },
   { campo: 'valorCentavos', rotulo: 'Valor' },
   { campo: 'moeda', rotulo: 'Moeda' },
@@ -103,6 +104,10 @@ export function textoDoValor(campo: string, valor: unknown, moeda: string | null
     case 'direcaoTransferencia':
       if (valor === 'SAIDA') return 'Saída';
       if (valor === 'ENTRADA') return 'Entrada';
+      return String(valor);
+    case 'direcaoAjuste':
+      if (valor === 'POSITIVO') return 'Entrada';
+      if (valor === 'NEGATIVO') return 'Saída';
       return String(valor);
     case 'valorCentavos':
       return typeof valor === 'number' && Number.isSafeInteger(valor) && moeda !== null

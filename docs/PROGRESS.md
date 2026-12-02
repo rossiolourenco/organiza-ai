@@ -7,44 +7,49 @@ _Última atualização: 2026-12-01_
 
 ## Estado atual
 - Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile, F0-T08-mobile,
-  F0-T09-mobile, F1-T01-mobile, F1-T02-mobile, F1-T03-mobile, F1-T04-mobile, F1-T05-mobile e F1-T06-mobile
-  concluídas** (seletor/casca com flag e preferência local; dinheiro em centavos, data sem fuso, Problem Details e
-  os campos `CampoDinheiro`/`CampoData`; **Contas financeiras**; **Categorias financeiras** em dois níveis com
-  conjunto padrão; **Lançamentos** de receita/despesa com pago/pendente por `pagoEm`; **Transferências** entre
-  contas como uma linha neutra, editáveis/excluíveis pelo `grupoId`; **Saldos** realizado/previsto e totais do
+  F0-T09-mobile, F1-T01-mobile, F1-T02-mobile, F1-T03-mobile, F1-T04-mobile, F1-T05-mobile, F1-T06-mobile e
+  F1-T07-mobile concluídas** (seletor/casca com flag e preferência local; dinheiro em centavos, data sem fuso,
+  Problem Details e os campos `CampoDinheiro`/`CampoData`; **Contas financeiras**; **Categorias financeiras** em dois
+  níveis com conjunto padrão; **Lançamentos** de receita/despesa com pago/pendente por `pagoEm`; **Transferências**
+  entre contas como uma linha neutra, editáveis/excluíveis pelo `grupoId`; **Saldos** realizado/previsto e totais do
   servidor na tela de Contas; **consulta paginada** com pull-to-refresh/"Carregar mais", filtros em bottom sheet,
-  ações em lote e histórico em tela própria). Falta fechar a F0 no web (linkar a assinatura no §8) e abrir o PR.
+  ações em lote e histórico em tela própria; **ajuste de saldo** com direção, rota própria e fora do lote). Falta
+  fechar a F0 no web (linkar a assinatura no §8) e abrir o PR.
 - Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
   módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho; Finanças >
   Planejar abre as telas de Contas e Categorias (rotas ocultas, sem aba nova) e a aba **Lançamentos** lista, cria,
-  edita e exclui receitas/despesas e transferências (as duas pernas em uma linha) com `Idempotency-Key`, `versao`,
-  aviso de RN-014 e pago/pendente; desde a F1-T06 a lista usa **`GET /lancamentos/consulta`** (cursor keyset,
-  `limite` 50, pull-to-refresh, "Carregar mais" e `FlatList` virtualizada), com **filtros** (período/conta/
-  categoria/status/tipo/texto em memória), **seleção com ações em lote** (marcar pago/pendente, mudar categoria e
-  excluir; `{id, versao}`, sem `Idempotency-Key`; transferência fica fora) e **histórico** por lançamento/perna em
-  tela própria, sem IP/UA; a tela de Contas mostra o card de **saldos** (data de referência com "Hoje",
-  `incluirArquivadas` sob demanda, realizado/previsto por conta e os dois totais do servidor, sem soma no app).
+  edita e exclui receitas/despesas, transferências (as duas pernas em uma linha) e **ajustes de saldo** (direção
+  `POSITIVO`/`NEGATIVO`, sem categoria) com `Idempotency-Key`, `versao`, aviso de RN-014 e pago/pendente; desde a
+  F1-T06 a lista usa **`GET /lancamentos/consulta`** (cursor keyset, `limite` 50, pull-to-refresh, "Carregar mais" e
+  `FlatList` virtualizada), com **filtros** (período/conta/categoria/status/tipo — inclusive `AJUSTE` —/texto em
+  memória), **seleção com ações em lote** (marcar pago/pendente, mudar categoria e excluir; `{id, versao}`, sem
+  `Idempotency-Key`; transferência e ajuste ficam fora) e **histórico** por lançamento/perna em tela própria, sem
+  IP/UA; a tela de Contas mostra o card de **saldos** (data de referência com "Hoje", `incluirArquivadas` sob
+  demanda, realizado/previsto por conta e os dois totais do servidor, sem soma no app).
 - Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; telas
-  financeiras restantes (resumo real, ajuste e dashboard).
+  financeiras restantes (resumo/dashboard e orçamento).
 
 ## Em andamento
 - [ ] Fechar a F0 no `organiza-ai-web`: linkar `docs/financas/THREAT-MODEL-MOBILE.md` na seção 8 do
   `docs/financas/THREAT-MODEL.md` e marcar a F0-T09 no roadmap (o orquestrador atualiza sem commit; o dono commita
   o web; o executor não edita o web).
-- [ ] F1-T07 mobile: o ajuste de saldo (criado no web) continua falhando fechado na lista até a F1-T07-mobile;
-  transferências (F1-T04), saldos (F1-T05), consulta/filtros/lote e histórico (F1-T06) já estão no app.
+- [ ] F1-T08 mobile (resumo/dashboard) e F1-T09/F1-T10; transferências (F1-T04), saldos (F1-T05), consulta/
+  filtros/lote e histórico (F1-T06) e ajuste de saldo (F1-T07) já estão no app — as partes `-mobile` de **F1-T04 e
+  F1-T07** tratam transferência e ajuste, então a condição da flag do D231/D35 está atendida no app; restam
+  F1-T08/T09/T10 para fechar a fase.
 
 ## Próximas tarefas
 1. Fechar a F0 no web (assinatura mobile linkada no §8) e abrir o PR da `fase/F0`.
 2. Acompanhar a primeira execução do `CI Mobile` (secret `DEV_STANDARDS_TOKEN` já criado).
 3. Publicar o 3.3.1 nas lojas (pré-requisito).
 4. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência do dono**, fora do escopo das sub-tarefas da F0.
-5. F1-T07-mobile (ajuste de saldo) consumindo os contratos do web; depois o dashboard/F1-T08 e o fechamento de
-   F1-T10-mobile.
+5. F1-T08-mobile (resumo/dashboard) consumindo os contratos do web; depois F1-T09/F1-T10 e o fechamento de F1.
 
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-01 | F1-T07-mobile: **ajuste de saldo** no app — `POST /financas/ajustes` (`Idempotency-Key`), `PUT`/`DELETE /ajustes/{id}` com `versao` (só no PUT) e `Location` não seguido; modo “Ajuste de saldo” no formulário (direção Entrada/Saída, valor/data/conta/descrição/observação, `pagoEm` opcional, sem categoria/moeda); lista com sinal da direção, “Sem categoria” e badge; filtro `tipo=AJUSTE`; ajuste **fora do lote** (sem checkbox, ignorado por “Selecionar todos” e pelo corpo); histórico com “Direção do ajuste”; 409/404 encerram edição e recarregam, 422/429/401 no padrão e storage zero; **falha fechada de `AJUSTE` removida** (`LancamentoNaoSuportadoError` apagado); gate **43 suítes / 522 testes** | `docs/auto/DECISOES-F1.md` (D89–D97), spec `F1-T07` §8/§14 |
+| 2026-12-01 | F1-T07-mobile (condição da flag D231/D35): as partes `-mobile` de **F1-T04 e F1-T07** agora tratam transferência e ajuste (exibição, filtro, edição/exclusão por rota própria e fora do lote); a exigência da D231 está atendida nas duas superfícies. `app.modulos.financas.habilitado` continua **desligada em produção** até o fechamento da fase (F1-T08/T09/T10) — nenhum status do threat model foi promovido sem prova | `docs/auto/DECISOES-F1.md` (D96), `docs/financas/THREAT-MODEL-MOBILE.md` |
 | 2026-12-01 | F1-T06-mobile (rodada 1): 404 de conta/categoria no filtro é **descartado com recarga única e aviso**, "Filtros" fica habilitado e o erro oferece "Limpar filtros" (D81); par de transferência dividido entre páginas avisa "pode estar na próxima página" (nunca suporte) e só libera editar/excluir/histórico com o par completo (D82); data parcial bloqueia "Aplicar" com prop aditiva `onValidade` (D83); alvos de toque ≥48 px nos controles novos e `KeyboardAvoidingView` no bottom sheet (D84/D85); "Voltar" do Android fecha o histórico via `useFocusEffect` (D86); 401 no "Carregar mais" da consulta/histórico e retentativa manual do lote após erro de rede cobertos (D87); gate **40 suítes / 488 testes** | `docs/auto/DECISOES-F1.md` (D81–D88), spec `F1-T06` §8/§9 |
 | 2026-12-01 | F1-T06-mobile: lista migrada para **`GET /lancamentos/consulta`** (`limite` 50, cursor keyset, `FlatList` virtualizada, pull-to-refresh e "Carregar mais" com dedupe); **filtros em bottom sheet** (período/conta/categoria/status/tipo/texto; `de > ate` no cliente, `errors[]` no campo, nada em storage); **seleção em lote** só de lançamentos simples (teto 100, natureza única para categoria, `{id, versao}`, sem `Idempotency-Key`; 409/404 limpam e recarregam, 429 mantém e respeita o `Retry-After`, 422 no campo); **histórico em tela própria** por lançamento/perna (antes/depois legíveis, autor, cursor, sem IP/UA) e `AJUSTE` ainda fechado até a F1-T07; gate **40 suítes / 478 testes** | `docs/auto/DECISOES-F1.md` (D70–D80), spec `F1-T06` §8/§9 |
 | 2026-12-01 | F1-T05-mobile (rodada 1): toque no campo da data (inclusive parcial) preservado na primeira resposta; "Hoje" volta a omitir `data` nas recargas pós-escrita/"Atualizar" (virada do dia) e "Ver saldo" mantém a data aplicada; `errors[data]` só no campo e card com contexto genérico; saldo por conta oculto enquanto uma nova consulta corre (sem valor de outro período na linha); 6 testes novos e gate **36 suítes / 425 testes** | `docs/auto/DECISOES-F1.md` (D65–D69) |
@@ -140,11 +145,11 @@ _Última atualização: 2026-12-01_
   formulário (limpa ao fechar/abrir em Lançamentos, Contas e Categorias), pull-to-refresh desabilitado com o
   formulário aberto, mensagem própria de falha fechada para transferência/ajuste e cobertura de `pagoEm` na
   edição/422 `CONSULTA_MUITO_AMPLA`. Decisões D41–D45; gate 30/349.
-- F1-T03-mobile (D35/D44, atualizado na F1-T04): a API devolve `TRANSFERENCIA`/`AJUSTE` criados no web com
+- F1-T03-mobile (D35/D44, **fechado na F1-T07**): a API devolve `TRANSFERENCIA`/`AJUSTE` criados no web com
   `categoriaId` nulo. A **F1-T04-mobile removeu a falha fechada de `TRANSFERENCIA`** (a perna é consolidada na
-  lista); **`AJUSTE` continua falhando fechado** com a mensagem "Esta versão do app ainda não exibe ajustes.
-  Atualize o app para ver todos os lançamentos." até a **F1-T07-mobile**, dona de remover o erro tipado/teste.
-  **A flag `app.modulos.financas.habilitado` permanece `false`** até a paridade com o ajuste.
+  lista) e a **F1-T07-mobile removeu a de `AJUSTE`** (linha própria, sem categoria, com sinal pela direção e
+  edição/exclusão por `/ajustes`); o `LancamentoNaoSuportadoError` foi apagado. A flag
+  `app.modulos.financas.habilitado` segue `false` em produção até o fechamento da fase (F1-T08/T09/T10).
 - F1-T03-mobile (F1-T06, **fechado**): a tela não usa mais a rota de compatibilidade `GET /api/financas/lancamentos`
   (limite de 1.000/422 `CONSULTA_MUITO_AMPLA`) — a lista migrou para `/consulta` e não há mais `ScrollView` sem
   virtualização (a `FlatList` da F1-T06 fecha a dívida de performance). A rota legada, o teto de 1.000 e o header
@@ -216,9 +221,28 @@ _Última atualização: 2026-12-01_
   os cenários acima (+10; 478 → 488).
 - F1-T06-mobile (pendências): o keyset não é snapshot (editar a `data`/excluir entre páginas pode pular/duplicar;
   toda escrita recarrega a primeira página); a busca é full scan no servidor e vai na query (`?texto=`) — o access
-  log do Nginx pode registrá-la (**R21 do web**, dono infraestrutura/F1-T10); `AJUSTE` continua falhando fechado
-  até a **F1-T07-mobile**; a rota legada/teto/`Deprecation` saem na **F1-T10**; 429 por instância (DD-02), 401 dos
+  log do Nginx pode registrá-la (**R21 do web**, dono infraestrutura/F1-T10); **`AJUSTE` deixou de falhar fechado
+  na F1-T07-mobile**; a rota legada/teto/`Deprecation` saem na **F1-T10**; 429 por instância (DD-02), 401 dos
   providers, cache HTTP, backup do token e chave sem Web Crypto seguem com F1-T10-mobile/3.4/LGPD.
+- F1-T07-mobile (2026-12-01): **ajuste de saldo** na aba Lançamentos — modo “Ajuste de saldo” no formulário
+  existente (direção Entrada/Saída → `POSITIVO`/`NEGATIVO`, valor/data/conta/descrição/observação, `pagoEm`
+  opcional = pendente, **sem categoria/moeda**), `POST /financas/ajustes` com `Idempotency-Key` e `PUT`/`DELETE
+  /financas/ajustes/{id}` com `versao` (só no PUT; `Location` não seguido); resposta validada com
+  `direcaoAjuste`; linha com sinal da direção, “Sem categoria” e badge “Ajuste de entrada/saída”; filtro
+  `tipo=AJUSTE`; ajuste **fora do lote** (sem checkbox, “Selecionar todos” e corpo o ignoram); histórico com
+  “Direção do ajuste”; 409/404 encerram a edição e recarregam, 422/429 (`Retry-After`)/401 no padrão e storage
+  zero. `npm run verify` full **verde** (43 suítes / 522 testes, typecheck, lint e export Web/iOS/Android); commit
+  local na `fase/F1`, sem push. Nenhum teste existente enfraquecido — as fixtures ganharam `direcaoAjuste: null` e
+  a asserção de falha fechada virou prova de exibição.
+- F1-T07-mobile (RA8): a captura de tela/app switcher passa a expor também **valor, descrição e direção de
+  ajustes** na lista e no formulário; risco segue **aceito** (média), sem dependência nova, revisão em F2/F1-T10.
+- F1-T07-mobile: validação em aparelho físico pendente (direção Entrada/Saída no formulário, leitor de tela nos
+  chips de tipo/direção, lista com muitos ajustes e confirmação de exclusão). Os testes cobrem comportamento, não o
+  visual.
+- F1-T07-mobile (pendências): `direcaoAjuste` nulo num `AJUSTE` é **resposta fora do contrato** (retry), enquanto o
+  web exibe neutro — a API/DB garantem a direção; a rota legada/teto/`Deprecation` seguem com F1-T10; 429 por
+  instância (DD-02), 401 dos providers, cache HTTP, backup do token e chave sem Web Crypto seguem com
+  F1-T10-mobile/3.4/LGPD.
 - F1-T06-mobile (RA8): a captura de tela/app switcher passa a expor também o **texto de busca**, os **filtros
   aplicados** e o **histórico** (valor/descrição/autor); risco segue **aceito** (média), sem dependência nova,
   revisão em F2/F1-T10.

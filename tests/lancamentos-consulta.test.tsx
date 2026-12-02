@@ -97,6 +97,7 @@ function lancamento(campos: Partial<LancamentoFinanceiro> = {}): LancamentoFinan
     categoriaId: 34,
     grupoTransferenciaId: null,
     direcaoTransferencia: null,
+    direcaoAjuste: null,
     observacao: 'Restaurante',
     versao: 0,
     criadoEm: '2026-11-29T15:04:05.123456Z',

@@ -124,11 +124,25 @@ export interface CategoriaFinanceiraAtualizacao {
 /** Tipos criados/editados por `/financas/lancamentos` (`CHECK` da V011 + D123). */
 export type TipoLancamentoComum = 'RECEITA' | 'DESPESA';
 
-/** Tipos devolvidos por `GET /api/financas/lancamentos`; `TRANSFERENCIA` é perna de um par (V012/D124). */
-export type TipoLancamento = TipoLancamentoComum | 'TRANSFERENCIA';
+/**
+ * Tipos devolvidos por `GET /api/financas/lancamentos`: `TRANSFERENCIA` é perna de um par (V012/D124) e
+ * `AJUSTE` é o lançamento de correção de saldo com rota própria (V013/F1-T07).
+ */
+export type TipoLancamento = TipoLancamentoComum | 'TRANSFERENCIA' | 'AJUSTE';
 
 /** Direção da perna de transferência: `SAIDA` na origem e `ENTRADA` no destino (RN-020). */
 export type DirecaoTransferencia = 'SAIDA' | 'ENTRADA';
+
+/** Direção do ajuste: `POSITIVO` soma ao saldo (entrada) e `NEGATIVO` subtrai (saída) — RN-012. */
+export type DirecaoAjuste = 'POSITIVO' | 'NEGATIVO';
+
+/** Ordem de exibição no formulário: entrada primeiro (correção mais comum), como o web (D233/D238). */
+export const DIRECOES_AJUSTE: readonly DirecaoAjuste[] = ['POSITIVO', 'NEGATIVO'];
+
+export const ROTULOS_DIRECAO_AJUSTE: Record<DirecaoAjuste, string> = {
+  POSITIVO: 'Entrada',
+  NEGATIVO: 'Saída',
+};
 
 /** Ordem de exibição no formulário: despesa primeiro (uso mais frequente no dia a dia). */
 export const TIPOS_LANCAMENTO: readonly TipoLancamentoComum[] = ['DESPESA', 'RECEITA'];
@@ -137,6 +151,7 @@ export const ROTULOS_TIPO_LANCAMENTO: Record<TipoLancamento, string> = {
   DESPESA: 'Despesa',
   RECEITA: 'Receita',
   TRANSFERENCIA: 'Transferência',
+  AJUSTE: 'Ajuste de saldo',
 };
 
 /**
@@ -145,7 +160,9 @@ export const ROTULOS_TIPO_LANCAMENTO: Record<TipoLancamento, string> = {
  * O valor é sempre **positivo** em centavos com a moeda da conta: o sinal vem do `tipo` (RN-012) e é
  * aplicado só na exibição. `pagoEm` nulo = pendente; não existe booleano `pago` (D75/D109 do web).
  * Numa perna de `TRANSFERENCIA` a categoria é nula e o par é identificado por `grupoTransferenciaId` +
- * `direcaoTransferencia`; fora de transferência os dois campos são nulos (ADR-0003/D124).
+ * `direcaoTransferencia`; fora de transferência os dois campos são nulos (ADR-0003/D124). Num `AJUSTE` a
+ * categoria também é nula e o sinal vem de `direcaoAjuste` (`POSITIVO`/`NEGATIVO`), nunca de valor negativo
+ * gravado (RN-012/F1-T07).
  */
 export interface LancamentoFinanceiro {
   id: number;
@@ -159,6 +176,7 @@ export interface LancamentoFinanceiro {
   categoriaId: number | null;
   grupoTransferenciaId: string | null;
   direcaoTransferencia: DirecaoTransferencia | null;
+  direcaoAjuste: DirecaoAjuste | null;
   observacao: string | null;
   versao: number;
   criadoEm: string;
@@ -184,6 +202,30 @@ export interface LancamentoFinanceiroCriacao {
 
 /** Corpo do `PUT /api/financas/lancamentos/{id}`: substituição completa + a versão lida (RN-103). */
 export interface LancamentoFinanceiroAtualizacao extends LancamentoFinanceiroCriacao {
+  versao: number;
+}
+
+/* -------------------------------- ajustes --------------------------------- */
+
+/**
+ * Corpo do `POST /api/financas/ajustes` (spec F1-T07 §8.2/D234).
+ *
+ * A magnitude é sempre positiva em centavos e o sinal vem de `direcao` (`POSITIVO` = entrada,
+ * `NEGATIVO` = saída). Não há categoria (RF-014.2) nem `moeda` (ausente = moeda da conta). `pagoEm` nulo é
+ * pendente; preenchido, entra no realizado a partir da data (RN-010/RN-011).
+ */
+export interface AjusteSaldoCriacao {
+  direcao: DirecaoAjuste;
+  descricao: string;
+  valorCentavos: number;
+  data: string;
+  pagoEm: string | null;
+  contaId: number;
+  observacao: string | null;
+}
+
+/** Corpo do `PUT /api/financas/ajustes/{id}`: substituição completa + a versão lida (RN-103). */
+export interface AjusteSaldoAtualizacao extends AjusteSaldoCriacao {
   versao: number;
 }
 

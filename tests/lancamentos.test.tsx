@@ -110,6 +110,7 @@ function lancamento(campos: Partial<LancamentoFinanceiro> = {}): LancamentoFinan
     categoriaId: 34,
     grupoTransferenciaId: null,
     direcaoTransferencia: null,
+    direcaoAjuste: null,
     observacao: 'Restaurante',
     versao: 0,
     criadoEm: '2026-11-29T15:04:05.123456Z',
@@ -353,31 +354,28 @@ describe('LancamentosScreen — lista', () => {
     expect(chamadas).toBe(2);
   });
 
-  it('falha fechada com mensagem explícita apenas para ajuste criado no web (D35/D44)', async () => {
-    let chamadas = 0;
+  it('exibe ajuste criado no web na lista (a falha fechada da F1-T03 foi removida)', async () => {
+    const ajuste = lancamento({
+      id: 99, tipo: 'AJUSTE', descricao: 'Correção do saldo inicial', valorCentavos: 5000,
+      pagoEm: null, categoriaId: null, direcaoAjuste: 'POSITIVO', observacao: null,
+    });
     comModulos(async (url) => {
       if (url.includes('/api/financas/lancamentos/consulta')) {
-        chamadas += 1;
-        if (chamadas === 1) {
-          return resposta(consulta([
-            almoco,
-            { ...almoco, id: 99, tipo: 'AJUSTE' } as unknown as LancamentoFinanceiro,
-          ]));
-        }
-        return resposta(consulta([almoco]));
+        return resposta(consulta([almoco, ajuste]));
       }
       if (url.endsWith('/api/financas/contas?incluirArquivadas=true')) return resposta([corrente]);
       return resposta([alimentacao, restaurante]);
     });
     renderLancamentos();
 
-    await screen.findByText(
-      'Esta versão do app ainda não exibe ajustes. '
-      + 'Atualize o app para ver todos os lançamentos.');
-    expect(screen.queryByText('Almoço')).toBeNull();
-    fireEvent.press(screen.getByLabelText('Tentar novamente'));
-    await screen.findByText('Almoço');
-    expect(chamadas).toBe(2);
+    await screen.findByText('Correção do saldo inicial');
+    expect(screen.queryByText(/ainda não exibe ajustes/)).toBeNull();
+    expect(screen.getByText('Almoço')).toBeTruthy();
+    expect(screen.getByText('+ R$ 50,00')).toBeTruthy();
+    expect(screen.getByText('Ajuste de entrada')).toBeTruthy();
+    expect(screen.getByText('29/11/2026 · Conta corrente · Sem categoria')).toBeTruthy();
+    expect(screen.getByText('Pendente')).toBeTruthy();
+    expect(screen.getByText('2 lançamentos carregados')).toBeTruthy();
   });
 
   it('não permite pull-to-refresh com o formulário aberto (protege o que foi digitado)', async () => {

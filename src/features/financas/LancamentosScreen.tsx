@@ -8,16 +8,19 @@ import {
 import { useAuth } from '../../state/AuthProvider';
 import { ApiError, isNetworkError } from '../../services/api';
 import {
-  acoesEmLote, atualizarLancamento, atualizarTransferencia, consultarLancamentos, criarLancamento,
-  criarTransferencia, excluirLancamento, excluirTransferencia, LancamentoNaoSuportadoError,
-  listarCategorias, listarContas,
+  acoesEmLote, atualizarAjuste, atualizarLancamento, atualizarTransferencia, consultarLancamentos,
+  criarAjuste, criarLancamento, criarTransferencia, excluirAjuste, excluirLancamento,
+  excluirTransferencia, listarCategorias, listarContas,
 } from '../../services/financas';
 import {
-  AcaoLoteLancamento, CategoriaFinanceira, ContaFinanceira, FiltrosLancamentos,
+  AcaoLoteLancamento, AjusteSaldoCriacao, CategoriaFinanceira, ContaFinanceira, FiltrosLancamentos,
   LancamentoFinanceiro, LancamentoFinanceiroCriacao, ROTULOS_TIPO_LANCAMENTO, TransferenciaCriacao,
 } from '../../types/financas';
 import { dataHojeApi, formatarDataApi } from '../../domain/financas/data';
 import { caminhoCategoria } from '../../domain/financas/lancamentos';
+import {
+  ajusteForaDoLote, nomeDoRegistro, rotuloDoAjuste, sinalDoLancamento,
+} from '../../domain/financas/ajustes';
 import {
   agruparLancamentos, avisoTransferenciaParcial, TransferenciaConsolidada,
 } from '../../domain/financas/transferencias';
@@ -41,14 +44,6 @@ import { ModuloSeletor } from './ModuloSeletor';
 
 /** Converte o erro do transporte no que a tela exibe; `detail`/corpo cru nunca são lidos. */
 function problemaDe(erro: unknown): ErroDeFormulario {
-  if (erro instanceof LancamentoNaoSuportadoError) {
-    // D35/D44: fail closed explícito, sem dado, até a F1-T07-mobile exibir ajustes.
-    return {
-      mensagem: 'Esta versão do app ainda não exibe ajustes. '
-        + 'Atualize o app para ver todos os lançamentos.',
-      campos: {},
-    };
-  }
   if (erro instanceof ApiError) return traduzirErroDeTransporte(erro);
   // Sem `ApiError`, não repassa `Error.message` cru (pode vir de qualquer camada): falha de rede usa
   // o texto padrão do transporte; o resto cai no genérico. Corpo fora do contrato também cai aqui.
@@ -67,13 +62,15 @@ function rotuloDoTipo(tipo: string): string {
 }
 
 /**
- * Valor do lançamento para exibição: `formatarCentavos` + um prefixo `+`/`-` derivado do tipo
- * (RN-012). O prefixo é sinal de **direção**, não aritmética: nenhuma soma/saldo é calculado aqui.
+ * Valor do lançamento para exibição: `formatarCentavos` + um prefixo `+`/`-` derivado do tipo/direção
+ * (RN-012). O prefixo é sinal de **direção**, não aritmética: nenhuma soma/saldo é calculado aqui. Ajuste
+ * sem direção e transferência ficam neutros (a transferência usa outro formatador).
  */
 function valorFormatado(lancamento: LancamentoFinanceiro): string {
   if (!moedaValida(lancamento.moeda)) return '—';
   try {
-    return `${lancamento.tipo === 'RECEITA' ? '+' : '-'} `
+    const sinal = sinalDoLancamento(lancamento);
+    return `${sinal ? `${sinal} ` : ''}`
       + `${formatarCentavos(lancamento.valorCentavos, lancamento.moeda)}`;
   } catch {
     return '—';
@@ -98,9 +95,20 @@ function LinhaLancamento({ lancamento, contas, categorias, bloqueado, selecionan
   const conta = contas.find(item => item.id === lancamento.contaId) ?? null;
   const categoria = categorias.find(item => item.id === lancamento.categoriaId) ?? null;
   const data = formatarDataApi(lancamento.data) ?? '—';
-  const caminho = caminhoCategoria(categorias, lancamento.categoriaId) ?? '—';
+  const ehAjuste = lancamento.tipo === 'AJUSTE';
+  const registro = nomeDoRegistro(lancamento);
+  const caminho = ehAjuste
+    ? 'Sem categoria'
+    : caminhoCategoria(categorias, lancamento.categoriaId) ?? '—';
   const status = lancamento.pagoEm === null
     ? 'Pendente' : `Pago em ${formatarDataApi(lancamento.pagoEm) ?? lancamento.pagoEm}`;
+  const rotulo = ehAjuste ? rotuloDoAjuste(lancamento.direcaoAjuste)
+    : rotuloDoTipo(lancamento.tipo);
+  const tone = lancamento.tipo === 'RECEITA'
+    || (ehAjuste && lancamento.direcaoAjuste === 'POSITIVO')
+    ? 'success' : ehAjuste && lancamento.direcaoAjuste === 'NEGATIVO' ? 'danger' : 'neutral';
+  const valorPositivo = lancamento.tipo === 'RECEITA'
+    || (ehAjuste && lancamento.direcaoAjuste === 'POSITIVO');
   return <PremiumCard style={{ gap: tokens.space.sm }}>
     <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap', alignItems: 'flex-start' }}>
       <View style={{ flex: 1, gap: 2 }}>
@@ -109,18 +117,17 @@ function LinhaLancamento({ lancamento, contas, categorias, bloqueado, selecionan
           {data} · {conta ? String(conta.nome) : '—'} · {caminho}
         </Label>
         <Row>
-          <Badge title={rotuloDoTipo(lancamento.tipo)}
-            tone={lancamento.tipo === 'RECEITA' ? 'success' : 'neutral'} />
+          <Badge title={rotulo} tone={tone} />
           <Badge title={status} tone={lancamento.pagoEm === null ? 'warning' : 'success'} />
           {conta?.arquivada ? <Badge title="Conta arquivada" tone="muted" /> : null}
           {categoria?.arquivada ? <Badge title="Categoria arquivada" tone="muted" /> : null}
         </Row>
       </View>
-      <Label weight="bold" style={{ fontVariant: ['tabular-nums'], color: lancamento.tipo === 'RECEITA'
+      <Label weight="bold" style={{ fontVariant: ['tabular-nums'], color: valorPositivo
         ? colors.success : colors.text }}>{valorFormatado(lancamento)}</Label>
     </Row>
     <Row>
-      {selecionando ? <Pressable accessibilityRole="checkbox"
+      {selecionando && !ehAjuste ? <Pressable accessibilityRole="checkbox"
         accessibilityLabel={`Selecionar lançamento ${descricao}`}
         accessibilityState={{ checked: selecionado, disabled: bloqueado }}
         disabled={bloqueado} onPress={() => onSelecionar(lancamento)}
@@ -129,11 +136,11 @@ function LinhaLancamento({ lancamento, contas, categorias, bloqueado, selecionan
         <Feather name={selecionado ? 'check-square' : 'square'} size={20}
           color={selecionado ? colors.primary : colors.muted} />
       </Pressable> : null}
-      <IconButton icon="edit-2" label={`Editar lançamento ${descricao}`} disabled={bloqueado || selecionando}
-        onPress={() => onEditar(lancamento)} />
-      <IconButton icon="clock" label={`Histórico do lançamento ${descricao}`}
+      <IconButton icon="edit-2" label={`Editar ${registro} ${descricao}`}
+        disabled={bloqueado || selecionando} onPress={() => onEditar(lancamento)} />
+      <IconButton icon="clock" label={`Histórico do ${registro} ${descricao}`}
         disabled={bloqueado || selecionando} onPress={() => onHistorico(lancamento)} />
-      <IconButton icon="trash-2" tone="danger" label={`Excluir lançamento ${descricao}`}
+      <IconButton icon="trash-2" tone="danger" label={`Excluir ${registro} ${descricao}`}
         disabled={bloqueado || selecionando} onPress={() => onExcluir(lancamento)} />
     </Row>
   </PremiumCard>;
@@ -502,7 +509,9 @@ export default function LancamentosScreen() {
     setHistorico({ id, descricao });
   }
 
-  function chaveDoEnvio(dados: LancamentoFinanceiroCriacao | TransferenciaCriacao): string {
+  function chaveDoEnvio(
+    dados: LancamentoFinanceiroCriacao | TransferenciaCriacao | AjusteSaldoCriacao,
+  ): string {
     const impressao = JSON.stringify(dados);
     const atual = chavePendente.current;
     if (!atual || atual.impressao !== impressao) {
@@ -662,13 +671,48 @@ export default function LancamentosScreen() {
     }
   }
 
+  /**
+   * Cria/edita um ajuste pela **rota própria** (`/financas/ajustes`): `POST` com `Idempotency-Key` na
+   * criação e `PUT` com a `versao` lida na edição. A rota individual de lançamento nunca é usada para
+   * ajuste (a API responde 422 `AJUSTE_EM_ROTA_PROPRIA`, D221/D236), então o caminho é único.
+   */
+  async function salvarAjuste(dados: AjusteSaldoCriacao) {
+    if (!server || !token || enviando.current || acoesBloqueadas) return;
+    const edicao = editando?.tipo === 'AJUSTE' ? editando : null;
+    enviando.current = true;
+    limparMensagens();
+    setSalvando(true);
+    try {
+      if (edicao) {
+        await atualizarAjuste(server, token, edicao.id, { ...dados, versao: edicao.versao });
+        setFeedback('Ajuste atualizado.');
+      } else {
+        await criarAjuste(server, token, dados, chaveDoEnvio(dados));
+        setFeedback('Ajuste criado.');
+      }
+      chavePendente.current = null;
+      fecharFormulario();
+      await carregar(filtros);
+    } catch (e) {
+      tratarErroDeEscrita(e, !!edicao);
+    } finally {
+      enviando.current = false;
+      if (montado.current) setSalvando(false);
+    }
+  }
+
   async function executarAcao(lancamento: LancamentoFinanceiro, mensagem: string) {
     if (!server || !token || acoesBloqueadas || acaoEmVoo.current) return;
     acaoEmVoo.current = true;
     limparMensagens();
     setOcupado(true);
     try {
-      await excluirLancamento(server, token, lancamento.id);
+      // Ajuste tem rota própria (`DELETE /ajustes/{id}`); o lançamento comum usa `/lancamentos/{id}`.
+      if (lancamento.tipo === 'AJUSTE') {
+        await excluirAjuste(server, token, lancamento.id);
+      } else {
+        await excluirLancamento(server, token, lancamento.id);
+      }
       setFeedback(mensagem);
       removerEdicaoSeFor(lancamento.id);
       await carregar(filtros, { preservarMensagem: true });
@@ -783,7 +827,8 @@ export default function LancamentosScreen() {
 
   function alternarSelecao(lancamento: LancamentoFinanceiro) {
     if (acoesBloqueadas) return;
-    if (lancamento.tipo === 'TRANSFERENCIA') return;
+    // Transferência é um par e ajuste tem rota própria: os dois ficam fora do lote (D198/D235).
+    if (lancamento.tipo === 'TRANSFERENCIA' || ajusteForaDoLote(lancamento)) return;
     setAvisoSelecao(null);
     const proximo = new Set(selecionados);
     if (proximo.has(lancamento.id)) {
@@ -914,6 +959,10 @@ export default function LancamentosScreen() {
   function mensagemDaExclusao(alvo: AlvoExclusao | null): string {
     if (!alvo) return '';
     if (alvo.tipo === 'LANCAMENTO') {
+      if (alvo.lancamento.tipo === 'AJUSTE') {
+        return `O ajuste “${String(alvo.lancamento.descricao)}” será excluído definitivamente. `
+          + 'Esta ação não pode ser desfeita.';
+      }
       return `“${String(alvo.lancamento.descricao)}” será excluído definitivamente. `
         + 'Esta ação não pode ser desfeita.';
     }
@@ -931,8 +980,12 @@ export default function LancamentosScreen() {
   }
 
   const confirmandoTransferencia = confirmando?.tipo === 'TRANSFERENCIA';
-  const tituloExclusao = confirmandoTransferencia ? 'Excluir transferência?' : 'Excluir lançamento?';
-  const rotuloConfirmar = confirmandoTransferencia ? 'Excluir transferência' : 'Excluir lançamento';
+  const confirmandoAjuste = confirmando?.tipo === 'LANCAMENTO'
+    && confirmando.lancamento.tipo === 'AJUSTE';
+  const tituloExclusao = confirmandoTransferencia
+    ? 'Excluir transferência?' : confirmandoAjuste ? 'Excluir ajuste?' : 'Excluir lançamento?';
+  const rotuloConfirmar = confirmandoTransferencia
+    ? 'Excluir transferência' : confirmandoAjuste ? 'Excluir ajuste' : 'Excluir lançamento';
   const bloqueioFormulario = acoesBloqueadas || selecionando;
 
   const cabecalho = <View style={{ gap: tokens.space.md }}>
@@ -943,6 +996,7 @@ export default function LancamentosScreen() {
       erroGeral={erro} errosCampo={errosCampo}
       onSalvar={dados => { void salvar(dados); }}
       onSalvarTransferencia={dados => { void salvarTransferencia(dados); }}
+      onSalvarAjuste={dados => { void salvarAjuste(dados); }}
       onCancelar={fecharFormulario}
       onEditar={limparMensagens} /> : null}
 
@@ -988,7 +1042,8 @@ export default function LancamentosScreen() {
           onPress={() => setConfirmandoLote(true)} />
       </Row>
       <Label muted size="micro">
-        Transferências não entram na seleção: são editadas/excluídas em par pela tela de transferência.
+        Transferências e ajustes não entram na seleção: a transferência é editada/excluída em par e o
+        ajuste, pela própria tela.
         {naturezaSelecao === null && quantidadeSelecionada > 0
           ? ' “Mudar categoria” exige uma seleção só de receitas ou só de despesas.' : ''}
       </Label>
@@ -1014,7 +1069,7 @@ export default function LancamentosScreen() {
         icon="filter"
         action={<Button title="Limpar filtros" icon="x" variant="soft" compact onPress={limparFiltros} />} />
       : <EmptyState title="Nenhum lançamento por aqui"
-        detail="Registre sua primeira receita, despesa ou transferência para acompanhar o seu dinheiro."
+        detail="Registre sua primeira receita, despesa, transferência ou ajuste para acompanhar o seu dinheiro."
         icon="list"
         action={<Button title="Criar lançamento" icon="plus" variant="soft" compact
           onPress={abrirNova} />} />;
@@ -1027,7 +1082,8 @@ export default function LancamentosScreen() {
     </View>
     : null;
 
-  return <Screen title="Lançamentos" eyebrow="FINANÇAS" subtitle="Receitas, despesas e transferências."
+  return <Screen title="Lançamentos" eyebrow="FINANÇAS"
+    subtitle="Receitas, despesas, transferências e ajustes."
     headerExtra={<ModuloSeletor />} scroll={false}
     action={<Row>
       <Button title="Filtros" icon="filter" variant="soft" compact
@@ -1115,7 +1171,8 @@ export default function LancamentosScreen() {
         if (alvo.tipo === 'TRANSFERENCIA') {
           void executarExclusaoTransferencia(alvo.transferencia, 'Transferência excluída.');
         } else {
-          void executarAcao(alvo.lancamento, 'Lançamento excluído.');
+          void executarAcao(alvo.lancamento, alvo.lancamento.tipo === 'AJUSTE'
+            ? 'Ajuste excluído.' : 'Lançamento excluído.');
         }
       }} />
 

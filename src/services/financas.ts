@@ -7,6 +7,7 @@ import {
 import {
   pagoEmValido, tipoLancamentoFinanceiroValido, valorLancamentoValido,
 } from '../domain/financas/lancamentos';
+import { direcaoAjusteValida } from '../domain/financas/ajustes';
 import { FILTROS_VAZIOS, normalizarTextoBusca } from '../domain/financas/consulta-lancamentos';
 import { MAX_ITENS_LOTE } from '../domain/financas/lote-lancamentos';
 import { direcaoTransferenciaValida, uuidValido } from '../domain/financas/transferencias';
@@ -15,6 +16,8 @@ import {
   AcaoLoteLancamento,
   AcaoLoteLancamentoRequisicao,
   AcaoLoteLancamentoResposta,
+  AjusteSaldoAtualizacao,
+  AjusteSaldoCriacao,
   CategoriaFinanceira,
   CategoriaFinanceiraAtualizacao,
   CategoriaFinanceiraCriacao,
@@ -335,16 +338,19 @@ function caminhoLancamento(id: number): string {
  *
  * O `id` é interpolado nas URLs de escrita, `tipo` define o sinal de exibição e os ids de conta/
  * categoria resolvem os nomes na tela. Só o que a tela lê é validado: `id`/`contaId` inteiros seguros e
- * positivos, `tipo` do contrato (inclusive a perna `TRANSFERENCIA`), `descricao` string, `valorCentavos`
- * inteiro positivo dentro do teto, `moeda` ISO 4217 de 2 casas, `data` de calendário, `pagoEm` nulo ou
- * data de calendário (**sem** relação obrigatória com `data` — §8.2), `observacao` nula/string, `versao`
+ * positivos, `tipo` do contrato (inclusive a perna `TRANSFERENCIA` e o `AJUSTE`), `descricao` string,
+ * `valorCentavos` inteiro positivo dentro do teto, `moeda` ISO 4217 de 2 casas, `data` de calendário, `pagoEm`
+ * nulo ou data de calendário (**sem** relação obrigatória com `data` — §8.2), `observacao` nula/string, `versao`
  * e os timestamps ISO. Na transferência a categoria é nula, a direção é `SAIDA`/`ENTRADA` e o grupo (se
- * presente) é UUID; fora dela os dois campos são nulos. O servidor continua sendo a autoridade do conteúdo.
+ * presente) é UUID; no ajuste não há categoria, grupo nem direção de transferência e a direção do ajuste é
+ * `POSITIVO`/`NEGATIVO` (obrigatória, como no `CHECK` da V013); nos tipos comuns os três campos são nulos. O
+ * servidor continua sendo a autoridade do conteúdo.
  */
 function lancamentoValido(item: unknown): item is LancamentoFinanceiro {
   if (typeof item !== 'object' || item === null) return false;
   const lancamento = item as Partial<LancamentoFinanceiro>;
   const transferencia = lancamento.tipo === 'TRANSFERENCIA';
+  const ajuste = lancamento.tipo === 'AJUSTE';
   return typeof lancamento.id === 'number' && Number.isSafeInteger(lancamento.id) && lancamento.id > 0
     && tipoLancamentoFinanceiroValido(lancamento.tipo)
     && typeof lancamento.descricao === 'string'
@@ -359,10 +365,17 @@ function lancamentoValido(item: unknown): item is LancamentoFinanceiro {
         && (lancamento.grupoTransferenciaId === null
           || uuidValido(lancamento.grupoTransferenciaId))
         && direcaoTransferenciaValida(lancamento.direcaoTransferencia)
-      : typeof lancamento.categoriaId === 'number'
-        && Number.isSafeInteger(lancamento.categoriaId) && lancamento.categoriaId > 0
-        && lancamento.grupoTransferenciaId === null
-        && lancamento.direcaoTransferencia === null)
+        && lancamento.direcaoAjuste === null
+      : ajuste
+        ? lancamento.categoriaId === null
+          && lancamento.grupoTransferenciaId === null
+          && lancamento.direcaoTransferencia === null
+          && direcaoAjusteValida(lancamento.direcaoAjuste)
+        : typeof lancamento.categoriaId === 'number'
+          && Number.isSafeInteger(lancamento.categoriaId) && lancamento.categoriaId > 0
+          && lancamento.grupoTransferenciaId === null
+          && lancamento.direcaoTransferencia === null
+          && lancamento.direcaoAjuste === null)
     && (lancamento.observacao === null || typeof lancamento.observacao === 'string')
     && typeof lancamento.versao === 'number' && Number.isSafeInteger(lancamento.versao)
     && dataHoraIsoValida(lancamento.criadoEm)
@@ -370,38 +383,23 @@ function lancamentoValido(item: unknown): item is LancamentoFinanceiro {
 }
 
 /**
- * Lançamento de um tipo que esta versão do app ainda não renderiza (D35/D44).
- *
- * A API pode devolver `AJUSTE` criado no web com `categoriaId` nulo; a tela falha fechada com uma
- * mensagem explícita (sem dado) e oferece "Tentar novamente" até a F1-T07-mobile exibir o tipo. Não é um
- * item "inválido" genérico — o dado é válido, só não é suportado aqui. Transferência (F1-T04) já é
- * exibida como linha consolidada.
+ * Lê **um** lançamento da resposta de escrita (`POST /ajustes`, `PUT /ajustes/{id}`) com o mesmo rigor da
+ * lista — a tela nunca recebe um ajuste sem `direcaoAjuste`/com categoria. Recusa corpo fora do contrato com a
+ * mensagem genérica (o retry do formulário continua disponível).
  */
-export class LancamentoNaoSuportadoError extends Error {
-  constructor() {
-    super('Tipo de lançamento ainda não exibido por esta versão do app.');
-    this.name = 'LancamentoNaoSuportadoError';
-  }
-}
-
-/** Tipos de lançamento de tarefas posteriores (F1-T07), fora do contrato desta tela. */
-const TIPOS_NAO_SUPORTADOS: readonly string[] = ['AJUSTE'];
-
-function tipoNaoSuportado(item: unknown): boolean {
-  if (typeof item !== 'object' || item === null) return false;
-  const tipo = (item as { tipo?: unknown }).tipo;
-  return typeof tipo === 'string' && TIPOS_NAO_SUPORTADOS.includes(tipo);
+export function lerLancamento(body: unknown): LancamentoFinanceiro {
+  if (!lancamentoValido(body)) throw new Error('Resposta inesperada do servidor.');
+  return body;
 }
 
 /**
  * Lê os itens da lista de lançamentos (rota legada e consulta) e recusa a lista inteira se algum item estiver fora
  * do contrato (mensagem genérica + "Tentar novamente" na tela, em vez de esconder o lançamento ou quebrar a
- * renderização). Um `AJUSTE` (tipo posterior) tem erro próprio para a tela explicar a condição (D35/D44) e
- * continua falhando fechado até a F1-T07-mobile; a perna de transferência é aceita e consolidada (F1-T04).
+ * renderização). `AJUSTE` é exibido desde a F1-T07-mobile (sem a falha fechada da F1-T03) e a perna de
+ * transferência é aceita e consolidada (F1-T04).
  */
 export function lerLancamentos(body: unknown): LancamentoFinanceiro[] {
   if (!Array.isArray(body)) throw new Error('Resposta inesperada do servidor.');
-  if (body.some(tipoNaoSuportado)) throw new LancamentoNaoSuportadoError();
   const lancamentos = body.filter(lancamentoValido);
   if (lancamentos.length !== body.length) throw new Error('Resposta inesperada do servidor.');
   return lancamentos;
@@ -727,6 +725,60 @@ export function atualizarLancamento(
 /** `DELETE /api/financas/lancamentos/{id}` — 204; inexistente/outro espaço responde 404 (RC-07). */
 export function excluirLancamento(server: string, token: string, id: number): Promise<void> {
   return request<void>(server, caminhoLancamento(id), { method: 'DELETE' }, token);
+}
+
+const AJUSTES = '/financas/ajustes';
+
+/**
+ * Caminho do ajuste por **id** (rota própria `/ajustes/{id}`; a rota individual de lançamento recusa `AJUSTE`
+ * com 422 `AJUSTE_EM_ROTA_PROPRIA` — D221). O id vem da lista e é recusado antes do `fetch` quando fora do
+ * contrato; a mensagem é genérica e nunca exibida crua.
+ */
+function caminhoAjuste(id: number): string {
+  return caminhoFinanceiro(AJUSTES, id);
+}
+
+/**
+ * `POST /api/financas/ajustes` com `Idempotency-Key` (RN-100) — 201 devolve o `LancamentoFinanceiroResponse`
+ * (`tipo=AJUSTE`, `direcaoAjuste`), sem categoria. A chave é reusada na retentativa do mesmo payload e o
+ * `Location` do 201 **não** é seguido (o corpo é a leitura canônica). A resposta é validada antes de virar
+ * estado da tela (`lerLancamento`).
+ */
+export function criarAjuste(
+  server: string,
+  token: string,
+  dados: AjusteSaldoCriacao,
+  idempotencyKey: string,
+): Promise<LancamentoFinanceiro> {
+  if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim()) {
+    throw new Error('Chave de idempotência ausente.');
+  }
+  return request<unknown>(server, AJUSTES, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(dados),
+  }, token).then(lerLancamento);
+}
+
+/**
+ * `PUT /api/financas/ajustes/{id}` — substituição completa com a `versao` lida; versão vencida responde 409
+ * `CONFLITO_CONCORRENCIA` (RN-103), como a transferência.
+ */
+export function atualizarAjuste(
+  server: string,
+  token: string,
+  id: number,
+  dados: AjusteSaldoAtualizacao,
+): Promise<LancamentoFinanceiro> {
+  return request<unknown>(server, caminhoAjuste(id), {
+    method: 'PUT',
+    body: JSON.stringify(dados),
+  }, token).then(lerLancamento);
+}
+
+/** `DELETE /api/financas/ajustes/{id}` — 204; inexistente/outro espaço responde 404 e a corrida, 409. */
+export function excluirAjuste(server: string, token: string, id: number): Promise<void> {
+  return request<void>(server, caminhoAjuste(id), { method: 'DELETE' }, token);
 }
 
 const TRANSFERENCIAS = '/financas/transferencias';

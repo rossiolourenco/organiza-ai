@@ -7,8 +7,9 @@ import { LinhaFinanceira } from './transferencias';
  * Seleção e corpo das ações em lote de lançamentos (F1-T06-mobile, RF-033).
  *
  * A unidade do lote é o lançamento **simples**: a transferência é um par (`grupoTransferenciaId`) editado/excluído
- * pela rota própria e fica fora da seleção (D198 do web). O teto de 100 é o mesmo do contrato; a `versao` de cada
- * item é a lida na consulta e é a barreira contra reaplicação (não há `Idempotency-Key` no lote).
+ * pela rota própria e o ajuste tem rota própria (`/ajustes/{id}`) — os dois ficam fora da seleção (D198/D235). O
+ * teto de 100 é o mesmo do contrato; a `versao` de cada item é a lida na consulta e é a barreira contra
+ * reaplicação (não há `Idempotency-Key` no lote).
  */
 
 /** Teto de itens por ação em lote (spec F1-T06 §8.4). */
@@ -21,7 +22,8 @@ export function linhasSelecionaveis(
   return linhas
     .filter((linha): linha is { tipo: 'LANCAMENTO'; lancamento: LancamentoFinanceiro } =>
       linha.tipo === 'LANCAMENTO')
-    .map(linha => linha.lancamento);
+    .map(linha => linha.lancamento)
+    .filter(lancamento => lancamento.tipo === 'RECEITA' || lancamento.tipo === 'DESPESA');
 }
 
 /** "Selecionar todos" com teto: devolve os primeiros `limite` ids e se havia mais lançamentos simples. */
@@ -58,7 +60,7 @@ export function naturezaDaSelecao(
  * Corpo `itens[{id, versao}]` na ordem da lista, só com ids selecionados e ainda carregados.
  *
  * A versão vem sempre do item atual (nunca de uma cópia da seleção) e o teto é aplicado de novo aqui — defesa em
- * profundidade contra um estado de seleção acima de 100. Transferência/ajuste nunca entram.
+ * profundidade contra um estado de seleção acima de 100. Transferência/ajuste nunca entram (D198/D235).
  */
 export function itensDoLote(
   lancamentos: readonly LancamentoFinanceiro[],
@@ -69,7 +71,7 @@ export function itensDoLote(
   for (const lancamento of lancamentos) {
     if (itens.length >= limite) break;
     if (!selecionados.has(lancamento.id)) continue;
-    if (lancamento.tipo === 'TRANSFERENCIA') continue;
+    if (lancamento.tipo !== 'RECEITA' && lancamento.tipo !== 'DESPESA') continue;
     itens.push({ id: lancamento.id, versao: lancamento.versao });
   }
   return itens;

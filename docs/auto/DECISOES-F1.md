@@ -1046,7 +1046,8 @@
 - **Limites/pendências:** o keyset não é snapshot — editar a `data`/excluir entre páginas pode pular/duplicar e
   por isso toda escrita recarrega a primeira página (D193); a busca é full scan no servidor e vai na query
   (`?texto=`) — o access log do Nginx pode registrá-la (**R21 do web**, dono infraestrutura/F1-T10, sem mudança de
-  contrato); `AJUSTE` continua falhando fechado até a **F1-T07-mobile**; a rota legada, o teto de 1.000 e o header
+  contrato); `AJUSTE` continua falhando fechado até a **F1-T07-mobile** (removido na F1-T07-mobile, D94); a rota
+  legada, o teto de 1.000 e o header
   `Deprecation` saem na **F1-T10**; a validação em aparelho físico (teclado/sheets, leitor de tela, seleção com
   100 itens e hits de toque) segue com o dono; o 429 continua por instância (DD-02) e os gaps de 401 dos
   providers/cache/backup seguem com **F1-T10-mobile/3.4/LGPD**.
@@ -1155,6 +1156,98 @@
   lidas ela vira 409 (nada é reenviado automaticamente) e a tela limpa/recarrega. Não há fila offline.
 - **404 de filtro:** o descarte é uma tentativa única e também ocorre se o 404 vier da flag desligada (as listas
   vão no mesmo `Promise.all`); um segundo 404 mostra o erro, sem laço. A rota legada/teto/`Deprecation` seguem
-  para a F1-T10; `AJUSTE` continua fechado até a F1-T07-mobile; R21 (access log) não muda.
+  para a F1-T10; `AJUSTE` continua fechado até a F1-T07-mobile (**removido em D94**); R21 (access log) não muda.
 - **Aparelho físico:** teclado sobre os sheets (D85), alvos de toque (D84), leitor de tela, seleção com 100 itens e
   "Voltar" físico (D86) continuam com o dono; os testes cobrem comportamento, não o visual.
+
+## F1-T07-mobile (2026-12-01) — ajuste de saldo no app
+
+### D89 — Rota própria `/financas/ajustes` e leitura estrita da direção
+- **Contexto:** a §8 não tem `GET` próprio; o ajuste chega na consulta com `tipo=AJUSTE` e `direcaoAjuste`, e a
+  rota individual de lançamento recusa escrita de ajuste com 422 `AJUSTE_EM_ROTA_PROPRIA` (D221).
+- **Escolha:** `criarAjuste` (`POST /financas/ajustes` + `Idempotency-Key`), `atualizarAjuste`
+  (`PUT /financas/ajustes/{id}` com `versao`) e `excluirAjuste` (`DELETE /financas/ajustes/{id}`), com a mesma
+  guarda de id antes do `fetch` (`caminhoFinanceiro`). O `Location` do 201 não é seguido e a resposta de
+  criação/edição passa por `lerLancamento` (strict).
+- **Direção:** `AJUSTE` exige `direcaoAjuste` `POSITIVO`/`NEGATIVO`, `categoriaId` nulo, `grupoTransferenciaId`
+  nulo e `direcaoTransferencia` nula; os tipos comuns e a transferência exigem `direcaoAjuste` nulo. Um ajuste com
+  direção nula/fora do contrato recusa a resposta inteira (retry), porque o `CHECK` da V013 garante a direção; o
+  web exibe neutro, mas o app mantém a leitura estrita (registrado como limitação em PROGRESS).
+- **Motivo:** um único caminho de escrita por recurso (como a transferência, D123/D236), sem provocar o 422
+  previsível, e nenhuma linha sem sinal por um campo do contrato.
+
+### D90 — Modo “Ajuste de saldo” no formulário existente, sem rota nova
+- **Contexto:** a lista onde o ajuste é exibido/editado/excluído é a aba Lançamentos; o web adicionou um quarto modo
+  no formulário (D233).
+- **Escolha:** `LancamentoFormulario` ganhou o modo `AJUSTE` (quarto chip de tipo) com direção Entrada/Saída,
+  valor (`CampoDinheiro`), data (`CampoData`), conta, descrição, observação e “Já foi pago”. No modo ajuste somem
+  categoria e moeda; a edição mantém o tipo travado em `AJUSTE` e a direção lida.
+- **Direção:** `Entrada (soma ao saldo)` → `POSITIVO`; `Saída (subtrai do saldo)` → `NEGATIVO`; a dica diz que a
+  magnitude é sempre positiva e o sinal é da direção. `pagoEm` continua sem default de pagamento (pendente) — o
+  usuário escolhe “Já foi pago” (D238).
+- **Motivo:** reaproveita validação, idempotência por sessão do formulário, bloqueio de campos no envio e erros por
+  campo já provados; nenhuma rota/tela nova e nenhuma categoria inventada.
+
+### D91 — Exibição com sinal da direção, “Sem categoria”, filtro e histórico
+- **Contexto:** o ajuste é neutro em relação a receita/despesa; sem tratamento, a lista usaria o sinal de despesa e
+  “—”, e o filtro não alcançaria o tipo.
+- **Escolha:** `sinalDoLancamento` dá `+`/`-` por `direcaoAjuste` (nulo = neutro), badge “Ajuste de entrada/saída”
+  (tone success/danger), meta “Sem categoria”, `AJUSTE` no chip de tipo do bottom sheet (`tipo=AJUSTE` na consulta)
+  e “Direção do ajuste” (`Entrada`/`Saída`) no histórico. Nenhuma soma/valor é recalculado.
+- **Motivo:** é o que o web faz (D237) e evita leitura errada do realizado; o filtro e a trilha ficam coerentes com
+  a API.
+
+### D92 — Ajuste fora da seleção e das ações em lote
+- **Contexto:** a API recusa `MARCAR_PAGO`/`MARCAR_PENDENTE`/`MUDAR_CATEGORIA`/`EXCLUIR` sobre ajuste com 422
+  `AJUSTE_EM_ROTA_PROPRIA` (D221); o ajuste tem caminho próprio de edição/exclusão.
+- **Escolha:** a linha de ajuste não renderiza checkbox; `alternarSelecao` o ignora; `linhasSelecionaveis`/
+  `selecionarTodos` só consideram `RECEITA`/`DESPESA`; `itensDoLote` repete o filtro (defesa em profundidade); a
+  nota da barra de seleção cita “ajustes”.
+- **Motivo:** um 422 previsível não deve ser alcançável pela interface, e a unidade do ajuste é o próprio id na
+  rota `/ajustes` (D235).
+
+### D93 — Idempotência, erros e sessão no padrão das telas
+- **Escolha:** a chave é gerada por sessão do formulário (reusa na retentativa do mesmo payload e renova ao
+  fechar/abrir ou mudar os dados); 422 `CHAVE_IDEMPOTENCIA_REUTILIZADA` descarta a chave, 422 `MOEDA_INCOMPATIVEL`
+  mostra a `message`/campos, 409 (`CONFLITO_CONCORRENCIA`/`CONTA_ARQUIVADA`) e 404 em edição/exclusão encerram a
+  edição/confirmação e recarregam a primeira página, 429 inicia a espera pelo `Retry-After` e 401 limpa o estado e
+  delega ao `expire`. Nenhum valor/direção vai para `AsyncStorage`/`SecureStore`.
+- **Motivo:** mesma barreira e mesmos textos das F1-T03/T04/T06; o servidor continua a autoridade de moeda, status
+  e conflito.
+
+### D94 — Remoção da falha fechada de `AJUSTE`
+- **Contexto:** a F1-T03 deixou `TIPOS_NAO_SUPORTADOS = ['AJUSTE']` e `LancamentoNaoSuportadoError` (D35/D44) até
+  esta tarefa; a API/DB agora garantem o tipo com direção e a tela sabe exibi-lo/editá-lo.
+- **Escolha:** o erro tipado e a lista de tipos não suportados foram removidos; `lerLancamentos`/`lerConsulta`
+  aceitam `AJUSTE` e o `problemaDe` da tela perdeu o ramo especial. Os testes que exigiam a falha fechada passaram a
+  provar a exibição/aceitação, e o tipo inválido do filtro virou `PAGAMENTO_FATURA`.
+- **Motivo:** remover uma barreira que só escondia dado válido; nenhuma asserção de contrato/erro foi relaxada.
+
+### D95 — Evidência de testes e gate
+- **Escolha:** **34 testes novos** (488 → **522** em **43 suítes**): domínio (direção/sinal/rótulos, lote e
+  histórico), serviço (rotas/headers/`Location`/guarda de id/leitura) e tela (lista com sinal e “Sem categoria”,
+  ajuste fora da seleção, criação entrada/saída com `pagoEm` nulo/hoje, idempotência, edição pela rota própria com
+  `versao`, 409/404 recarregando, exclusão própria com 404, filtro `tipo=AJUSTE`, histórico, 429, 401 e storage
+  zero). Fixtures de lançamento ganharam `direcaoAjuste: null`; nenhum teste existente perdeu asserção.
+- **Evidência:** `npm run verify` **full verde** em 2026-12-01 — **43 suítes / 522 testes**, typecheck, lint e
+  export Web/iOS/Android; sem dependência nova e sem arquivo do web editado.
+- **Motivo:** cada comportamento novo tem teste nomeado; a contagem sobe só com comportamento novo.
+
+### D96 — Condição da flag D231/D35 fecha para o app; fase segue aberta
+- **Contexto:** a D231 (web) condicionou ligar `app.modulos.financas.habilitado` ao tratamento de
+  `AJUSTE`/`direcaoAjuste` nas telas; a F1-T07-web fechou a parte web e a D241 manteve a flag desligada até a
+  `-mobile`.
+- **Escolha:** a exigência está atendida nas **duas superfícies** — as partes `-mobile` de F1-T04 e F1-T07 tratam
+  transferência e ajuste (exibição com sinal, filtro, edição/exclusão pela rota própria e fora do lote). A flag
+  continua **`false` em produção** até o fechamento da fase (F1-T08/T09/T10) e nenhum status do threat model é
+  promovido sem prova.
+- **Motivo:** registrar que a condição mudou sem transformar a conclusão de uma sub-tarefa em liberação de
+  produção.
+
+### D97 — Pendências da tarefa
+- **Aparelho físico:** direção Entrada/Saída, chips de tipo/direção, leitor de tela, lista com muitos ajustes e
+  confirmação de exclusão continuam com o dono; os testes cobrem comportamento, não o visual.
+- **`direcaoAjuste` nulo:** é resposta fora do contrato no app (retry), enquanto o web exibe neutro; a API/DB
+  garantem a direção e a decisão está registrada em D89.
+- **F1-T10:** rota legada/teto/`Deprecation`, 429 por instância (DD-02), 401 dos providers, cache HTTP, backup do
+  token e chave sem Web Crypto seguem com F1-T10-mobile/3.4/LGPD.

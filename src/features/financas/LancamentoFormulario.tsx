@@ -8,24 +8,26 @@ import {
   DESCRICAO_MAXIMA, descricaoLancamentoValida, OBSERVACAO_MAXIMA, observacaoLancamentoValida,
   pagoEmValido, valorLancamentoValido,
 } from '../../domain/financas/lancamentos';
+import { direcaoAjusteValida, rotuloDaDirecaoAjuste } from '../../domain/financas/ajustes';
 import {
   avisoMoedasDiferentes, contasParaTransferencia, TransferenciaConsolidada,
 } from '../../domain/financas/transferencias';
 import {
-  CategoriaFinanceira, ContaFinanceira, LancamentoFinanceiro, LancamentoFinanceiroCriacao,
-  ROTULOS_TIPO_LANCAMENTO, TIPOS_LANCAMENTO, TipoLancamentoComum, TransferenciaCriacao,
+  AjusteSaldoCriacao, CategoriaFinanceira, ContaFinanceira, DirecaoAjuste, DIRECOES_AJUSTE,
+  LancamentoFinanceiro, LancamentoFinanceiroCriacao, ROTULOS_TIPO_LANCAMENTO, TIPOS_LANCAMENTO,
+  TipoLancamentoComum, TransferenciaCriacao,
 } from '../../types/financas';
 import { tokens, useTheme } from '../../theme/ThemeProvider';
 import { CampoData } from './CampoData';
 import { CampoDinheiro } from './CampoDinheiro';
 
-/** Modo do formulário: os dois tipos comuns e a transferência (F1-T04), que não é um lançamento comum. */
-type ModoFormulario = TipoLancamentoComum | 'TRANSFERENCIA';
+/** Modo do formulário: os dois tipos comuns, a transferência (F1-T04) e o ajuste de saldo (F1-T07). */
+type ModoFormulario = TipoLancamentoComum | 'TRANSFERENCIA' | 'AJUSTE';
 
 interface LancamentoFormularioProps {
-  /** Lançamento comum em edição; `null` cria um novo ou edita uma transferência. */
+  /** Lançamento comum (ou ajuste) em edição; `null` cria um novo ou edita uma transferência. */
   lancamento: LancamentoFinanceiro | null;
-  /** Transferência em edição (pela `grupoId`); `null` cria um novo lançamento/transferência. */
+  /** Transferência em edição (pela `grupoId`); `null` cria um novo lançamento/transferência/ajuste. */
   transferencia: TransferenciaConsolidada | null;
   /** Lista completa (com arquivadas): o filtro de seleção é feito aqui, pela natureza e pelo histórico. */
   contas: ContaFinanceira[];
@@ -40,6 +42,7 @@ interface LancamentoFormularioProps {
   errosCampo: Record<string, string>;
   onSalvar: (dados: LancamentoFinanceiroCriacao) => void;
   onSalvarTransferencia: (dados: TransferenciaCriacao) => void;
+  onSalvarAjuste: (dados: AjusteSaldoCriacao) => void;
   onCancelar: () => void;
   /** Chamado quando o usuário edita algo: limpa a mensagem/erros do servidor. */
   onEditar: () => void;
@@ -72,32 +75,36 @@ function ErroDoCampo({ texto }: { texto: string | null }) {
     style={{ color: colors.danger, fontSize: tokens.font.caption }}>{texto}</Text>;
 }
 
-/** Opções do seletor de tipo: criação oferece transferência; edição de lançamento não (D136 do web). */
+/** Opções do seletor de tipo: criação oferece transferência/ajuste; edição fica no tipo do registro (D136). */
 function tiposDoFormulario(
   lancamento: LancamentoFinanceiro | null,
   transferencia: TransferenciaConsolidada | null,
 ): readonly ModoFormulario[] {
   if (transferencia) return ['TRANSFERENCIA'];
+  if (lancamento?.tipo === 'AJUSTE') return ['AJUSTE'];
   if (lancamento) return TIPOS_LANCAMENTO;
-  return [...TIPOS_LANCAMENTO, 'TRANSFERENCIA'];
+  return [...TIPOS_LANCAMENTO, 'TRANSFERENCIA', 'AJUSTE'];
 }
 
 /**
- * Formulário de criação/edição de lançamento comum e de transferência (F1-T03/F1-T04, contrato §8).
+ * Formulário de criação/edição de lançamento comum, de transferência e de ajuste de saldo (F1-T03/F1-T04/F1-T07).
  *
  * No modo comum coleta tipo, descrição, valor (`CampoDinheiro`, centavos positivos), data (`CampoData`,
  * sem fuso), conta, categoria **filtrada pela natureza do tipo** e observação. No modo transferência
  * coleta origem, destino, valor, data, descrição e "Já foi pago" — **sem** categoria/observação —,
  * recusa origem = destino no cliente (o 422 `TRANSFERENCIA_MESMA_CONTA` do servidor marca o
- * `contaDestinoId`) e avisa quando as contas usam moedas diferentes (a API é a autoridade). "Já foi
- * pago" é traduzido em `pagoEm`: ligado usa a data de hoje (na edição, preserva a data lida enquanto o
- * status não muda) e desligado envia `null` (pendente) — o corpo não tem booleano `pago`. Conta/categoria
- * arquivada só aparece quando é a que o registro em edição já usa (RF-09/D77); trocar para uma arquivada
- * continua sendo 409 do servidor. Nenhum valor é somado, convertido ou arredondado aqui.
+ * `contaDestinoId`) e avisa quando as contas usam moedas diferentes (a API é a autoridade). No modo
+ * **ajuste** coleta a direção (`POSITIVO` = entrada/soma, `NEGATIVO` = saída/subtrai), valor, data, conta,
+ * descrição, observação e "Já foi pago" — **sem** categoria/moeda (o ajuste é correção de saldo, não
+ * receita/despesa; a moeda vem da conta). "Já foi pago" é traduzido em `pagoEm`: ligado usa a data de hoje
+ * (na edição, preserva a data lida enquanto o status não muda) e desligado envia `null` (pendente) — o corpo
+ * não tem booleano `pago`. Conta/categoria arquivada só aparece quando é a que o registro em edição já usa
+ * (RF-09/D77); trocar para uma arquivada continua sendo 409 do servidor. Nenhum valor é somado, convertido ou
+ * arredondado aqui.
  */
 export function LancamentoFormulario({
   lancamento, transferencia, contas, categorias, salvando, bloqueado, esperaSegundos, erroGeral,
-  errosCampo, onSalvar, onSalvarTransferencia, onCancelar, onEditar,
+  errosCampo, onSalvar, onSalvarTransferencia, onSalvarAjuste, onCancelar, onEditar,
 }: LancamentoFormularioProps) {
   const { colors } = useTheme();
 
@@ -106,6 +113,8 @@ export function LancamentoFormulario({
     if (transferencia) return 'TRANSFERENCIA';
     return lancamento && lancamento.tipo !== 'TRANSFERENCIA' ? lancamento.tipo : 'DESPESA';
   });
+  const [direcao, setDirecao] = useState<DirecaoAjuste>(() =>
+    (lancamento?.tipo === 'AJUSTE' ? lancamento.direcaoAjuste : null) ?? 'POSITIVO');
   const [descricao, setDescricao] = useState(
     transferencia?.descricao ?? lancamento?.descricao ?? '');
   const [valor, setValor] = useState<number | null>(
@@ -124,6 +133,7 @@ export function LancamentoFormulario({
   const [mensagem, setMensagem] = useState<string | null>(null);
 
   const modoTransferencia = modo === 'TRANSFERENCIA';
+  const modoAjuste = modo === 'AJUSTE';
   const tipos = tiposDoFormulario(lancamento, transferencia);
   const tiposTravados = !!lancamento || !!transferencia;
   const contasDisponiveis = contasParaLancamento(contas, lancamento?.contaId ?? null);
@@ -132,7 +142,7 @@ export function LancamentoFormulario({
   const contasDestinoDisponiveis = contasDaTransferencia.filter(conta => conta.id !== origemId);
   const categoriasDisponiveis = categoriasParaLancamento(
     categorias,
-    modo === 'TRANSFERENCIA' ? 'DESPESA' : modo,
+    modo === 'TRANSFERENCIA' || modo === 'AJUSTE' ? 'DESPESA' : modo,
     lancamento?.categoriaId ?? null,
   );
   const contaSelecionada = contas.find(conta => conta.id === contaId) ?? null;
@@ -149,7 +159,8 @@ export function LancamentoFormulario({
   const avisoMoeda = modoTransferencia
     ? avisoMoedasDiferentes(contaOrigem, contaDestino) : null;
   const rotuloNatureza = modo === 'DESPESA' ? 'despesa' : 'receita';
-  const rotuloRegistro = modoTransferencia ? 'da transferência' : 'do lançamento';
+  const rotuloRegistro = modoTransferencia ? 'da transferência' : modoAjuste ? 'do ajuste'
+    : 'do lançamento';
 
   function validarCampos(): Record<string, string> {
     const erros: Record<string, string> = {};
@@ -175,9 +186,13 @@ export function LancamentoFormulario({
     }
     if (data === null) {
       erros.data = modoTransferencia
-        ? 'Informe a data da transferência.' : 'Informe a data do lançamento.';
+        ? 'Informe a data da transferência.' : modoAjuste
+          ? 'Informe a data do ajuste.' : 'Informe a data do lançamento.';
     } else if (!dataApiValida(data)) erros.data = 'Data inválida.';
     if (!pagoEmValido(pagoEm)) erros.pagoEm = 'Data de pagamento inválida.';
+    if (modoAjuste && !direcaoAjusteValida(direcao)) {
+      erros.direcao = 'Escolha a direção do ajuste.';
+    }
 
     if (modoTransferencia) {
       if (origemId === null) erros.contaOrigemId = 'Escolha a conta de origem.';
@@ -193,13 +208,16 @@ export function LancamentoFormulario({
       return erros;
     }
 
-    if (contaId === null) erros.contaId = 'Escolha a conta do lançamento.';
-    else if (!contasDisponiveis.some(conta => conta.id === contaId)) {
+    if (contaId === null) {
+      erros.contaId = modoAjuste ? 'Escolha a conta do ajuste.' : 'Escolha a conta do lançamento.';
+    } else if (!contasDisponiveis.some(conta => conta.id === contaId)) {
       erros.contaId = 'Escolha uma conta disponível.';
     }
-    if (categoriaId === null) erros.categoriaId = 'Escolha a categoria do lançamento.';
-    else if (!categoriasDisponiveis.some(categoria => categoria.id === categoriaId)) {
-      erros.categoriaId = `Escolha uma categoria de ${rotuloNatureza}.`;
+    if (!modoAjuste) {
+      if (categoriaId === null) erros.categoriaId = 'Escolha a categoria do lançamento.';
+      else if (!categoriasDisponiveis.some(categoria => categoria.id === categoriaId)) {
+        erros.categoriaId = `Escolha uma categoria de ${rotuloNatureza}.`;
+      }
     }
     if (!observacaoLancamentoValida(observacao)) {
       erros.observacao = `A observação deve ter até ${OBSERVACAO_MAXIMA} caracteres e não pode `
@@ -232,9 +250,9 @@ export function LancamentoFormulario({
       setOrigemId(proximaOrigem);
       setDestinoId(destinoId
         ?? contasDaTransferencia.find(conta => conta.id !== proximaOrigem)?.id ?? null);
-    } else {
+    } else if (novo !== 'AJUSTE') {
       // RN-070/RN-071: a categoria de outra natureza é limpa; a arquivada do próprio lançamento em
-      // edição continua válida enquanto for da natureza escolhida (RF-09).
+      // edição continua válida enquanto for da natureza escolhida (RF-09). O ajuste não tem categoria.
       const disponiveis = categoriasParaLancamento(
         categorias, novo, lancamento?.categoriaId ?? null);
       if (categoriaId !== null && !disponiveis.some(categoria => categoria.id === categoriaId)) {
@@ -257,10 +275,15 @@ export function LancamentoFormulario({
         descricao: true, valorCentavos: true, data: true, pagoEm: true,
         contaOrigemId: true, contaDestinoId: true,
       }
-      : {
-        descricao: true, valorCentavos: true, data: true, contaId: true,
-        categoriaId: true, pagoEm: true, observacao: true,
-      });
+      : modoAjuste
+        ? {
+          direcao: true, descricao: true, valorCentavos: true, data: true, contaId: true,
+          pagoEm: true, observacao: true,
+        }
+        : {
+          descricao: true, valorCentavos: true, data: true, contaId: true,
+          categoriaId: true, pagoEm: true, observacao: true,
+        });
     setMensagem(null);
     if (Object.keys(locais).length > 0) {
       setMensagem('Confira os campos destacados.');
@@ -281,7 +304,22 @@ export function LancamentoFormulario({
       return;
     }
 
-    if (contaId === null || categoriaId === null) return;
+    if (contaId === null) return;
+
+    if (modoAjuste) {
+      onSalvarAjuste({
+        direcao,
+        descricao: descricao.trim(),
+        valorCentavos: valor,
+        data,
+        pagoEm,
+        contaId,
+        observacao: observacao.trim() ? observacao.trim() : null,
+      });
+      return;
+    }
+
+    if (categoriaId === null) return;
     onSalvar({
       tipo: modo,
       descricao: descricao.trim(),
@@ -297,14 +335,18 @@ export function LancamentoFormulario({
   return <PremiumCard style={{ gap: tokens.space.md }}>
     <Label size="subtitle" weight="bold">
       {transferencia ? 'Editar transferência' : modoTransferencia ? 'Nova transferência'
-        : lancamento ? 'Editar lançamento' : 'Novo lançamento'}
+        : modoAjuste ? (lancamento ? 'Editar ajuste' : 'Novo ajuste')
+          : lancamento ? 'Editar lançamento' : 'Novo lançamento'}
     </Label>
     <Label muted size="caption">
       {transferencia || modoTransferencia
         ? 'A transferência move o valor entre duas contas e não entra nas receitas nem nas despesas do mês.'
-        : lancamento
-          ? 'A edição substitui os dados atuais do lançamento.'
-          : 'Registre uma despesa ou receita; o sinal vem do tipo e o saldo é calculado pelo servidor.'}
+        : modoAjuste
+          ? 'O ajuste corrige o saldo da conta para cima (entrada) ou para baixo (saída). '
+            + 'Ele não tem categoria e não entra nas receitas nem nas despesas.'
+          : lancamento
+            ? 'A edição substitui os dados atuais do lançamento.'
+            : 'Registre uma despesa ou receita; o sinal vem do tipo e o saldo é calculado pelo servidor.'}
     </Label>
     <ErrorState message={erroGeral} />
     {esperaSegundos !== null ? <Label muted size="caption">
@@ -323,13 +365,30 @@ export function LancamentoFormulario({
       <ErroDoCampo texto={erroDoCampo('tipo')} />
     </View>
 
+    {modoAjuste ? <View accessibilityRole="radiogroup" accessibilityLabel="Direção do ajuste"
+      style={{ gap: 6 }}>
+      <Label size="caption" weight="semibold" muted>Direção</Label>
+      <Row>
+        {DIRECOES_AJUSTE.map(valorDirecao => <Opcao key={valorDirecao}
+          rotulo={valorDirecao === 'POSITIVO' ? 'Entrada (soma ao saldo)' : 'Saída (subtrai do saldo)'}
+          acessibilidade={`Direção ${rotuloDaDirecaoAjuste(valorDirecao)}`}
+          selecionado={direcao === valorDirecao} desabilitado={camposBloqueados}
+          onPress={() => { setDirecao(valorDirecao); limparErrosDoServidor(); }} />)}
+      </Row>
+      <Label muted size="micro">
+        A magnitude é sempre positiva; a direção define o sinal no saldo.
+      </Label>
+      <ErroDoCampo texto={erroDoCampo('direcao')} />
+    </View> : null}
+
     <View style={{ gap: 6 }}>
       <Input label="Descrição" value={descricao}
         onChangeText={texto => { setDescricao(texto); limparErrosDoServidor(); }}
         onBlur={() => tocar('descricao')} maxLength={DESCRICAO_MAXIMA} autoCapitalize="sentences"
         editable={!camposBloqueados}
         invalid={!!erroDoCampo('descricao')}
-        placeholder={modoTransferencia ? 'Transferência para poupança' : 'Almoço, salário…'} />
+        placeholder={modoTransferencia ? 'Transferência para poupança'
+          : modoAjuste ? 'Correção do saldo inicial' : 'Almoço, salário…'} />
       <ErroDoCampo texto={erroDoCampo('descricao')} />
     </View>
 
@@ -343,7 +402,9 @@ export function LancamentoFormulario({
         onBlur={() => tocar('valorCentavos')}
         accessibilityHint={modoTransferencia
           ? 'Digite o valor em reais; a transferência não tem sinal e não soma receitas ou despesas.'
-          : 'Digite o valor em reais; o sinal vem do tipo escolhido.'} />
+          : modoAjuste
+            ? 'Digite o valor em reais; a direção escolhida define o sinal no saldo.'
+            : 'Digite o valor em reais; o sinal vem do tipo escolhido.'} />
     </View>
 
     <View style={{ gap: 6 }}>
@@ -389,7 +450,8 @@ export function LancamentoFormulario({
           style={{ color: colors.warning, fontSize: tokens.font.caption }}>{avisoMoeda}</Text> : null}
       </View>
     </> : <>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Conta do lançamento" style={{ gap: 6 }}>
+      <View accessibilityRole="radiogroup"
+        accessibilityLabel={modoAjuste ? 'Conta do ajuste' : 'Conta do lançamento'} style={{ gap: 6 }}>
         <Label size="caption" weight="semibold" muted>Conta</Label>
         <Row>
           {contasDisponiveis.map(conta => <Opcao key={conta.id}
@@ -404,7 +466,8 @@ export function LancamentoFormulario({
         <ErroDoCampo texto={erroDoCampo('contaId')} />
       </View>
 
-      <View accessibilityRole="radiogroup" accessibilityLabel="Categoria do lançamento" style={{ gap: 6 }}>
+      {!modoAjuste ? <View accessibilityRole="radiogroup"
+        accessibilityLabel="Categoria do lançamento" style={{ gap: 6 }}>
         <Label size="caption" weight="semibold" muted>Categoria</Label>
         <Row>
           {categoriasDisponiveis.map(categoria => {
@@ -420,7 +483,9 @@ export function LancamentoFormulario({
           Nenhuma categoria de {rotuloNatureza} ativa. Crie uma em Planejar › Categorias.
         </Label> : null}
         <ErroDoCampo texto={erroDoCampo('categoriaId')} />
-      </View>
+      </View> : <Label muted size="micro">
+        O ajuste não tem categoria: ele corrige o saldo e não entra nos relatórios por categoria.
+      </Label>}
 
       <View style={{ gap: 6 }}>
         <Input label="Observação (opcional)" value={observacao}
@@ -445,7 +510,8 @@ export function LancamentoFormulario({
     {mensagem ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
       style={{ color: colors.danger, fontSize: tokens.font.caption }}>{mensagem}</Text> : null}
     <Button title={transferencia ? 'Salvar transferência' : modoTransferencia ? 'Transferir'
-      : lancamento ? 'Salvar alterações' : 'Criar lançamento'} icon="check"
+      : modoAjuste ? (lancamento ? 'Salvar alterações' : 'Criar ajuste')
+        : lancamento ? 'Salvar alterações' : 'Criar lançamento'} icon="check"
       loading={salvando} disabled={bloqueado || esperaSegundos !== null} onPress={enviar} />
     <Button title="Cancelar" variant="secondary" disabled={salvando} onPress={onCancelar} />
   </PremiumCard>;

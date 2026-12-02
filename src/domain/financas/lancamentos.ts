@@ -34,11 +34,12 @@ export function tipoLancamentoValido(valor: unknown): valor is TipoLancamentoCom
 }
 
 /**
- * `true` para todo tipo exibido pela lista: receita, despesa e a perna de transferência (F1-T04).
- * `AJUSTE` continua fora do contrato desta versão (F1-T07) e é tratado como não suportado.
+ * `true` para todo tipo exibido pela lista: receita, despesa, a perna de transferência (F1-T04) e o ajuste
+ * de saldo (F1-T07). O ajuste é um lançamento com `direcaoAjuste` e sem categoria; a validação de combinação
+ * fica no serviço (leitura estrita).
  */
 export function tipoLancamentoFinanceiroValido(valor: unknown): valor is TipoLancamento {
-  return tipoLancamentoValido(valor) || valor === 'TRANSFERENCIA';
+  return tipoLancamentoValido(valor) || valor === 'TRANSFERENCIA' || valor === 'AJUSTE';
 }
 
 /** Descrição: mesma defesa de texto das contas/categorias, com o limite de 200 da borda (RC-05). */

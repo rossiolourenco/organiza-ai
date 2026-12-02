@@ -55,8 +55,8 @@
   da transferência — a carga é a mesma `carregar` de Lançamentos, provada em `tests/lancamentos.test.tsx` —, storage
   zero, `grupoId` UUID vindo da API e sem `espacoId`/`usuarioId` no request).
   A linha e o formulário exibem **valor/descrição e nomes de conta da transferência**, ampliando RA8 (M5/SM8) sem
-  mudar a decisão ou a severidade. A **falha fechada de `TRANSFERENCIA` (D35/D44) foi removida**; `AJUSTE` continua
-  falhando fechado até **F1-T07-mobile**. Evidência: `npm run verify` **full verde** em 2026-12-01 —
+  mudar a decisão ou a severidade. A **falha fechada de `TRANSFERENCIA` (D35/D44) foi removida** (a de `AJUSTE`
+  saiu na F1-T07-mobile). Evidência: `npm run verify` **full verde** em 2026-12-01 —
   **33 suítes / 397 testes** (349 da F1-T03 + 48 novos: 8 de domínio da consolidação, 16 de serviço, 24 da tela de
   transferências), typecheck, lint e export Web/iOS/Android. Nenhuma dependência nova e nenhum arquivo do web
   editado.
@@ -77,10 +77,10 @@
   ganham a consulta/histórico/lote na evidência (401 em todas as leituras e no lote, storage zero inclusive do
   texto de busca, request sem `espacoId`/`usuarioId`, histórico por id opaco **sem rota/deep link**). A tela passa
   a exibir **histórico com valor/descrição/autor** e o **texto de busca** digitado — M5/SM8/**RA8 ampliados**, sem
-  mudar a decisão (aceito, média) nem adicionar dependência. `AJUSTE` continua falhando fechado até
-  **F1-T07-mobile**; a rota legada não é mais chamada pelo app (remoção F1-T10). Evidência: `npm run verify`
-  **full verde** em 2026-12-01 — **40 suítes / 478 testes** (425 da F1-T05 + 53 novos: 12 de domínio, 14 de
-  serviço, 2 de formatação de instante, 18 da consulta/filtros/lote e 7 do histórico), typecheck, lint e export
+  mudar a decisão (aceito, média) nem adicionar dependência; a rota legada não é mais chamada pelo app (remoção
+  F1-T10). Evidência: `npm run verify` **full verde** em 2026-12-01 — **40 suítes / 478 testes** (425 da F1-T05 + 53
+  novos: 12 de domínio, 14 de serviço, 2 de formatação de instante, 18 da consulta/filtros/lote e 7 do histórico),
+  typecheck, lint e export
   Web/iOS/Android. Nenhum arquivo do web editado.
 - **Rodada 1 da revisão/auditoria da F1-T06-mobile (2026-12-01):** o 404 de conta/categoria no filtro é
   descartado com recarga única e aviso (D81); o "Carregar mais"/histórico cobrem **401** (sessão encerrada e
@@ -90,13 +90,25 @@
   histórico sem rota/deep link e o `useFocusEffect` do "Voltar" do Android não ampliam a superfície de URL. Gate
   full **verde** — **40 suítes / 488 testes**; evidência nas linhas de M1/M4/SM10 e em `docs/auto/DECISOES-F1.md`
   (D81–D88).
+- **Revisão F1-T07-mobile (2026-12-01):** **ajuste de saldo** na aba Lançamentos —
+  `POST /financas/ajustes` (`Idempotency-Key`), `PUT`/`DELETE /ajustes/{id}` com `versao` (só no PUT) e leitura
+  estrita do `LancamentoFinanceiroResponse` com `direcaoAjuste`; modo “Ajuste de saldo” com direção Entrada/Saída,
+  `pagoEm` opcional (nulo = pendente), sem categoria/moeda; lista com sinal da direção e “Sem categoria”, filtro
+  `tipo=AJUSTE` e ajuste **fora do lote** (sem checkbox, ignorado por “Selecionar todos”); histórico com “Direção
+  do ajuste”. **Nenhum item promovido**: M4 continua `Mitigado` (a chave só existe no `POST` de criação e o
+  `PUT`/`DELETE` usam a `versao`/id); M1/M2/M3 ganham a escrita/edição/exclusão do ajuste na evidência (401 na
+  escrita e exclusão chama `expire`, storage zero, id validado antes do `fetch`, sem id de espaço/usuário). A tela
+  passa a exibir **valor/descrição/direção de ajustes** — M5/SM8/RA8 ampliados, sem mudar a decisão (aceito,
+  média). A **falha fechada de `AJUSTE` (D35/D44) foi removida** (`LancamentoNaoSuportadoError` apagado) e nenhum
+  arquivo do web foi editado. Evidência: `npm run verify` **full verde** em 2026-12-01 — **43 suítes / 522 testes**
+  (488 da F1-T06 + 34 novos), typecheck, lint e export Web/iOS/Android.
 - **Evidência do gate (F0):** `npm run verify` **full verde** em 2026-11-29 nesta sub-tarefa — **21 suítes / 172
   testes**, typecheck, lint e export Web/Android/iOS. A entrega da F0 é **somente documentação**. As revisões
   **F1-T01-mobile** (**24 suítes / 223 testes**), **F1-T02-mobile** (**27 suítes / 280 testes**),
   **F1-T03-mobile** (**30 suítes / 349 testes**), **F1-T04-mobile** (**33 suítes / 397 testes**),
-  **F1-T05-mobile** (**36 suítes / 425 testes**) e **F1-T06-mobile** (**40 suítes / 488 testes** na rodada 1)
-  repetem o gate full em 2026-12-01 com as telas financeiras de Contas (com saldos), Categorias, Lançamentos,
-  Transferências, consulta/filtros/lote e histórico.
+  **F1-T05-mobile** (**36 suítes / 425 testes**), **F1-T06-mobile** (**40 suítes / 488 testes** na rodada 1) e
+  **F1-T07-mobile** (**43 suítes / 522 testes**) repetem o gate full em 2026-12-01 com as telas financeiras de
+  Contas (com saldos), Categorias, Lançamentos, Transferências, Ajustes, consulta/filtros/lote e histórico.
 - **Como ler o status (mesmo vocabulário do documento web):**
   - `Mitigado` = implementado e provado no gate local;
   - `Parcial (fase)` = parte implementada, o resto tem fase dona;
@@ -109,9 +121,9 @@
 
 | Item da seção 8 | O que o documento web supunha | O que o código mostra | Evidência |
 |---|---|---|---|
-| **M1** token | `SecureStore` nativo; memória na prévia Web | Parcial: o armazenamento é `SecureStore`/memória e logout/exclusão gravam `null`; o **401 encerra a sessão em `Api.call`, no `ModuloProvider` e nas telas financeiras** (`ContasScreen` com `carregar`/`carregarSaldos`, `CategoriasScreen`/`LancamentosScreen` chamam `expire`, inclusive no formulário de transferência), mas `AuthProvider.changePassword/deleteAccount/updateProfile`, `SettingsProvider` e `FocusProvider` fazem `request()` direto e ignoram o 401 (SM10) | `src/services/sessionStorage.ts:1,5,8-21`; `src/state/AuthProvider.tsx:38-42,53-56,58-89`; `src/features/financas/ContasScreen.tsx` (`carregar`/`carregarSaldos`), `CategoriasScreen.tsx` e `LancamentosScreen.tsx` (`tratarErroDeEscrita`/`tratarErroDeAcao`/`tratarErroDeAcaoTransferencia`/`carregar` → `expire`); `src/state/SettingsProvider.tsx:86-107`; `src/state/FocusProvider.tsx:26-57` |
-| **M2** dado financeiro local | "só em memória; nada em `AsyncStorage`" | Parcial: as telas de Contas (com o card de **saldos**), Categorias e Lançamentos (incluindo o modo **Transferência**) mantêm os dados só em memória/estado e os testes negativos cobrem carga, criação, exclusão, 401 e leitura de saldos sem `AsyncStorage`/`SecureStore`; as únicas chaves em `AsyncStorage` são tema, preferências de planejamento, foco e módulo ativo. O cache HTTP nativo ainda não tem prova em aparelho | `src/state/ModuloProvider.tsx:8`; `src/state/SettingsProvider.tsx:43-44`; `src/state/FocusProvider.tsx:17`; `src/theme/ThemeProvider.tsx:65`; `src/features/financas/ContasScreen.tsx`, `SaldosCard.tsx`, `CategoriasScreen.tsx` e `LancamentosScreen.tsx` (estado local); `tests/contas.test.tsx`, `tests/saldos.test.tsx`, `tests/categorias.test.tsx`, `tests/lancamentos.test.tsx` e `tests/transferencias.test.tsx` "não grava ... em AsyncStorage/SecureStore (carga, criação, exclusão e 401)" |
-| **M3** deep links | ids opacos; nunca `espacoId`/token por parâmetro | Parcial: `/financas/contas`, `/financas/categorias` e `/financas/lancamentos` não leem parâmetro; os ids usados em `PUT`/`DELETE`/`arquivar` vêm do item opaco da API e a transferência usa o `grupoId` **UUID** devolvido na lista (validado antes do `fetch`); não há `espacoId` em `src/` ou `app/`; as rotas são protegidas por sessão e flag; as chamadas financeiras usam `request` direto (URL sem `usuarioId`). Falta a prova de 404 de recurso alheio no app (isolamento é do servidor/CA6/CA8 do web) e as próximas rotas com id | `app/(main)/financas/contas.tsx`; `app/(main)/financas/categorias.tsx`; `app/(main)/financas/lancamentos.tsx`; `src/features/financas/{ContasScreen,CategoriasScreen,LancamentosScreen}.tsx`; `src/services/financas.ts`; `tests/financas-contas-servico.test.ts`, `tests/financas-categorias-servico.test.ts`, `tests/financas-lancamentos-servico.test.ts` e `tests/financas-transferencias-servico.test.ts` "usa GET ... sem usuarioId" / "recusa grupoId fora do contrato antes de chamar a API"; `app/_layout.tsx:22-25`; `app/(main)/financas/_layout.tsx`; `tests/financas.test.tsx` "deep link /financas/contas|categorias|lancamentos com a flag desligada volta para o Início" |
+| **M1** token | `SecureStore` nativo; memória na prévia Web | Parcial: o armazenamento é `SecureStore`/memória e logout/exclusão gravam `null`; o **401 encerra a sessão em `Api.call`, no `ModuloProvider` e nas telas financeiras** (`ContasScreen` com `carregar`/`carregarSaldos`, `CategoriasScreen`/`LancamentosScreen` chamam `expire`, inclusive nos formulários de transferência e ajuste), mas `AuthProvider.changePassword/deleteAccount/updateProfile`, `SettingsProvider` e `FocusProvider` fazem `request()` direto e ignoram o 401 (SM10) | `src/services/sessionStorage.ts:1,5,8-21`; `src/state/AuthProvider.tsx:38-42,53-56,58-89`; `src/features/financas/ContasScreen.tsx` (`carregar`/`carregarSaldos`), `CategoriasScreen.tsx` e `LancamentosScreen.tsx` (`tratarErroDeEscrita`/`tratarErroDeAcao`/`tratarErroDeAcaoTransferencia`/`carregar` → `expire`); `src/state/SettingsProvider.tsx:86-107`; `src/state/FocusProvider.tsx:26-57` |
+| **M2** dado financeiro local | "só em memória; nada em `AsyncStorage`" | Parcial: as telas de Contas (com o card de **saldos**), Categorias e Lançamentos (incluindo os modos **Transferência** e **Ajuste**) mantêm os dados só em memória/estado e os testes negativos cobrem carga, criação, edição/exclusão e 401 sem `AsyncStorage`/`SecureStore`; as únicas chaves em `AsyncStorage` são tema, preferências de planejamento, foco e módulo ativo. O cache HTTP nativo ainda não tem prova em aparelho | `src/state/ModuloProvider.tsx:8`; `src/state/SettingsProvider.tsx:43-44`; `src/state/FocusProvider.tsx:17`; `src/theme/ThemeProvider.tsx:65`; `src/features/financas/ContasScreen.tsx`, `SaldosCard.tsx`, `CategoriasScreen.tsx` e `LancamentosScreen.tsx` (estado local); `tests/contas.test.tsx`, `tests/saldos.test.tsx`, `tests/categorias.test.tsx`, `tests/lancamentos.test.tsx`, `tests/transferencias.test.tsx` e `tests/ajustes.test.tsx` "não grava ... em AsyncStorage/SecureStore (carga, criação, exclusão e 401)" |
+| **M3** deep links | ids opacos; nunca `espacoId`/token por parâmetro | Parcial: `/financas/contas`, `/financas/categorias` e `/financas/lancamentos` não leem parâmetro; os ids usados em `PUT`/`DELETE`/`arquivar` vêm do item opaco da API, a transferência usa o `grupoId` **UUID** e o ajuste usa o `id` da linha na rota `/ajustes/{id}` (os dois validados antes do `fetch`); não há `espacoId` em `src/` ou `app/`; as rotas são protegidas por sessão e flag; as chamadas financeiras usam `request` direto (URL sem `usuarioId`). Falta a prova de 404 de recurso alheio no app (isolamento é do servidor/CA6/CA8 do web) e as próximas rotas com id | `app/(main)/financas/contas.tsx`; `app/(main)/financas/categorias.tsx`; `app/(main)/financas/lancamentos.tsx`; `src/features/financas/{ContasScreen,CategoriasScreen,LancamentosScreen}.tsx`; `src/services/financas.ts`; `tests/financas-contas-servico.test.ts`, `tests/financas-categorias-servico.test.ts`, `tests/financas-lancamentos-servico.test.ts`, `tests/financas-transferencias-servico.test.ts` e `tests/financas-ajustes-servico.test.ts` "usa GET ... sem usuarioId" / "recusa grupoId fora do contrato antes de chamar a API" / "recusa id fora do contrato antes de chamar a API"; `app/_layout.tsx:22-25`; `app/(main)/financas/_layout.tsx`; `tests/financas.test.tsx` "deep link /financas/contas|categorias|lancamentos com a flag desligada volta para o Início" |
 | **M8** MITM/pinning | HTTPS; sem pinning = R14 | HTTPS oficial em `config.ts`; o `app.json` **não declara** exceção ATS customizada; **o ATS efetivo do prebuild não foi verificado neste repositório** — confirmar no checklist do build assinado 3.4 e, se necessário, fixar `NSAllowsArbitraryLoads=false` via `ios.infoPlist`; sem network security config; **não há pinning**; o trust store é o do SO | `src/services/config.ts:8,10-26`; `app.json` (sem `ios.infoPlist`/exceção ATS); R14 da seção 5 do documento web |
 | **M10** servidor arbitrário | `config.ts` HTTPS em produção; sem campo livre | Parcial: origem oficial por padrão, HTTP remoto é recusado, a sessão antiga é reescrita para `API_ORIGIN` e **não há campo "Servidor" nem campo de IP na UI**; **mas** `resolveApiOrigin` aceita **qualquer** origem HTTPS de `EXPO_PUBLIC_API_URL` e `IS_PRODUCTION_API` não é usado como guarda de build — um build errado pode enviar credenciais a outro host HTTPS. Resíduos: `normalizeServer` morto (SM6) e a guarda de build (dono/3.4) | `src/services/config.ts:8,10-30`; `src/state/AuthProvider.tsx:29-32`; `tests/config.test.ts:4-24`; `tests/navigation.test.tsx:42-60` |
 
@@ -128,14 +140,17 @@ storage zero (M2), 401 na carga/escrita/exclusão (M1/SM10) e ids opacos (M3); a
 leitura), com 401 na própria leitura (M1/SM10), storage zero (M2) e request sem id de espaço/usuário (M3); a
 **F1-T06-mobile** troca a lista pela **consulta paginada** (`/lancamentos/consulta`, cursor keyset, filtros,
 "Carregar mais" e `FlatList` virtualizada), com **filtros em memória**, **lote** de lançamentos simples
-(`{id, versao}`, sem chave) e **histórico** em tela própria sem IP/UA, repetindo 401 (M1/SM10), storage zero (M2),
-ids opacos/sem `espacoId` (M3) e a barreira da versão (M4).
+(`{id, versao}`, sem chave) e **histórico** em tela própria sem IP/UA; a **F1-T07-mobile** acrescenta o **ajuste
+de saldo** na mesma aba (direção `POSITIVO`/`NEGATIVO`, rota própria `/ajustes` para criar/editar/excluir, filtro
+`tipo=AJUSTE`, fora do lote e sem categoria), repetindo 401 (M1/SM10), storage zero (M2), ids opacos/sem
+`espacoId` (M3) e a barreira da versão (M4).
 **M1 continua `Parcial`** porque os providers fora das telas ainda ignoram o 401. **M4** é o único item promovido a
-`Mitigado` — nas escritas financeiras de **Contas, Categorias, Lançamentos, Transferências e no lote** (M3 fica
-`Parcial`: as telas não usam id de deep link, mas o 404 de recurso alheio é prova do servidor). M5/SM8 continuam
-**Aceito (RA8)**: Lançamentos e Transferências exibem valor/descrição (e nomes de conta) na lista e no formulário
-(inclusive antes de salvar), a tela de Contas exibe saldo inicial, **realizado/previsto e os totais**, e a F1-T06
-acrescenta a **busca/filtros** e o **histórico** (valor/descrição/autor) na captura, sem mudar a decisão.
+`Mitigado` — nas escritas financeiras de **Contas, Categorias, Lançamentos, Transferências, Ajustes e no lote**
+(M3 fica `Parcial`: as telas não usam id de deep link, mas o 404 de recurso alheio é prova do servidor).
+M5/SM8 continuam **Aceito (RA8)**: Lançamentos, Transferências e Ajustes exibem valor/descrição (e nomes de
+conta, e a direção no ajuste) na lista e no formulário (inclusive antes de salvar), a tela de Contas exibe saldo
+inicial, **realizado/previsto e os totais**, e a F1-T06 acrescenta a **busca/filtros** e o **histórico**
+(valor/descrição/autor) na captura, sem mudar a decisão.
 
 ## 2. Tabela M1–M10 — revisão e assinatura
 
@@ -144,8 +159,8 @@ acrescenta a **busca/filtros** e o **histórico** (valor/descrição/autor) na c
 | **M1** | Token em armazenamento inseguro (`AsyncStorage`/backup do aparelho), log ou notificação | Token só em `SecureStore` nativo (Keychain/Keystore), nunca em `AsyncStorage` ou log; memória na prévia Web; logout/exclusão limpam o armazenamento; **401 encerra a sessão em toda chamada** | `Parcial (F1-T10-mobile)` | `src/services/sessionStorage.ts:1,8-21` (único ponto de sessão; `deleteItemAsync` no logout); `src/state/AuthProvider.tsx:38-42,53-56,58-89`; `src/features/financas/ContasScreen.tsx` (`carregar`/`carregarSaldos`/`tratarErroDeEscrita`/`tratarErroDeAcao` chamam `expire` e fecham o formulário), `CategoriasScreen.tsx` e `LancamentosScreen.tsx` (`carregar`/`carregarMais`/`executarLote`/`tratarErroDeEscrita`/`tratarErroDeAcao`/`tratarErroDeAcaoTransferencia` chamam `expire`), `HistoricoLancamentoScreen.tsx` (`carregar`/`carregarMais` chamam `expire`); `tests/navigation.test.tsx` "login real da interface protege rotas e abre as cinco áreas" (grava só via `sessionStorage.write`); `tests/api.test.ts` "envia credencial, preserva usuarioId e expira sessão em 401"; `tests/moduloProvider.test.tsx` "401 em /api/modulos encerra a sessão e falha fechado"; `tests/contas.test.tsx`, `tests/categorias.test.tsx`, `tests/lancamentos.test.tsx`, `tests/transferencias.test.tsx`, `tests/saldos.test.tsx`, `tests/lancamentos-consulta.test.tsx` ("401 no lote encerra a sessão e limpa a tela" e "401 no 'Carregar mais' encerra a sessão e não busca outra página") e `tests/lancamentos-historico.test.tsx` ("401 no histórico encerra a sessão" e "401 no 'Carregar mais' do histórico encerra a sessão e não busca outra página") provam o 401 em leitura/escrita/lote/histórico; `grep` de `console.*` em `src/` só encontra o aviso de configuração (`src/services/config.ts:23`), sem token. **Gap:** `AuthProvider.changePassword/deleteAccount/updateProfile`, `SettingsProvider` e `FocusProvider` usam `request()` direto e ignoram o 401 (SM10) | F1-T10-mobile (wrapper/callback `onUnauthorized` e testes nos providers; SM10); Contas (lista e saldos), Categorias, Lançamentos, Transferências, consulta/filtros, lote e histórico já cobrem a própria tela |
 | **M2** | Saldo/lançamento persistido no aparelho (perda/roubo, backup, aparelho compartilhado) | Dado financeiro só em memória/estado; nada em `AsyncStorage` sem ADR (SEGURANCA-LGPD §2) | `Parcial (F1-T10-mobile + LGPD)` | `AsyncStorage` só guarda `organiza.theme`, `organiza.settings.v1`, `organiza.plan.v1:*`, `organiza.focus.v2:*` e `organiza-modulo-ativo` (`src/theme/ThemeProvider.tsx:65`; `src/state/SettingsProvider.tsx:43-44`; `src/state/FocusProvider.tsx:17`; `src/state/ModuloProvider.tsx:8`); as telas de Contas (com o card de **saldos**), Categorias e **Lançamentos** (incluindo o modo **Transferência**, a **consulta paginada, os filtros aplicados e o texto de busca**, a seleção e o **histórico**) mantêm dados/formulário/erros/rascunho em `useState`/`useRef` e **não** usam storage (`src/features/financas/{ContasScreen,SaldosCard,CategoriasScreen,LancamentosScreen,FiltrosLancamentosSheet,CategoriaLoteSheet,HistoricoLancamentoScreen,ContaFormulario,CategoriaFormulario,LancamentoFormulario}.tsx`); os testes negativos cobrem carga, criação, exclusão, 401, leitura de saldos, **filtros com texto**, **lote** e **histórico** sem `AsyncStorage.setItem`/`SecureStore.setItemAsync` (`tests/contas.test.tsx`, `tests/saldos.test.tsx`, `tests/categorias.test.tsx`, `tests/lancamentos.test.tsx`, `tests/transferencias.test.tsx`, `tests/lancamentos-consulta.test.tsx` "não grava filtros, busca nem lançamentos..." e `tests/lancamentos-historico.test.tsx` "não grava histórico..."). O texto de busca **não** vai para URL/rota (vive só no estado da tela). **Rede:** o `AutorizacaoFilter` do web responde `Cache-Control: no-store`, mas o app **não tem prova de cache HTTP nativo** | F1-T10-mobile (prova de cache HTTP em aparelho) + LGPD (caches locais do SM12) |
 | **M3** | Deep link (`expo-router`) abre tela/ID de outra pessoa ou injeta `espacoId`/token | Deep link só com ids opacos; nunca aceitar `espacoId`/token por parâmetro; toda leitura resolve o espaço no servidor; rota protegida por sessão e flag | `Parcial (F1-T10-mobile)` | `/financas/contas`, `/financas/categorias` e `/financas/lancamentos` não usam `useLocalSearchParams`; o `id` das ações (`PUT`/`DELETE`/`arquivar`/`desarquivar`) vem do item devolvido pela API e a transferência usa o `grupoId` UUID da lista, **recusado antes do `fetch`** se não for UUID (`caminhoTransferencia`); a **consulta** usa só `de`/`ate`/`contaId`/`categoriaId`/`status`/`tipo`/`texto`/`limite`/`cursor` — nenhum id de espaço/usuário (`src/services/financas.ts`; `tests/financas-consulta-servico.test.ts` "envia só os filtros presentes..." e "usa GET na consulta paginada... sem usuarioId/espacoId"); o **histórico** usa o id opaco do lançamento/perna carregado, **sem rota nem deep link** (`HistoricoLancamentoScreen` é renderizado dentro da aba; `tests/lancamentos-historico.test.tsx`) e recusa id fora do contrato antes do `fetch` (`tests/financas-consulta-servico.test.ts` "devolve o cursor do histórico..."); o **lote** envia só `{id, versao}` de itens selecionados na própria resposta da consulta (`tests/financas-consulta-servico.test.ts` recusa ids/versões repetidos/inválidos antes do `fetch`); a leitura de saldos usa só `data`/`incluirArquivadas` na query (`saldos`), sem id; não há `espacoId` no app (grep); as rotas são protegidas por `Stack.Protected`/sessão (`app/_layout.tsx:22-25`, `app/(main)/_layout.tsx:17`) e pelo guard da flag (`app/(main)/financas/_layout.tsx`; `tests/financas.test.tsx` "deep link /financas/contas|categorias|lancamentos com a flag desligada volta para o Início"); as chamadas financeiras usam `request` direto, sem `?usuarioId=` (`src/services/financas.ts`; `tests/financas-*` "usa GET ... sem usuarioId"). O 404 de recurso alheio é do servidor (spec §8; CA6/CA8 do web) e o **histórico** trata o 404 com mensagem própria (`tests/lancamentos-historico.test.tsx` "404 explica...") | F1-T07+ e F2 (telas financeiras novas com id) repetem a regra e provam o 404 alheio; revisar no checklist F1-T10-mobile |
-| **M4** | Offline/retry cria lançamento duplicado ou "finge" sucesso | Escrita financeira só online; uma `Idempotency-Key` por envio, reutilizada no retry; sem fila offline de escrita; erro visível quando não há rede | `Mitigado (F1-T01/T02/T03/T04-mobile — Contas, Categorias, Lançamentos e Transferências; F1-T06-mobile no lote)` | `src/services/financas.ts` envia `Idempotency-Key` **só** nos `POST` de criação (`/financas/contas`, `/financas/categorias`, `/financas/lancamentos` e `/financas/transferencias`); `ContasScreen`/`CategoriasScreen`/`LancamentosScreen` geram a chave por envio e a reusam enquanto o payload não muda, renovando após sucesso, alteração dos dados ou 422 `CHAVE_IDEMPOTENCIA_REUTILIZADA` (`chaveDoEnvio`); um 5xx/rede/429 preserva a chave para a retentativa e um segundo toque no mesmo frame é bloqueado pela trava síncrona (`enviando`); `PUT` não envia a chave e a transferência usa a `versao` das duas pernas; `DELETE` é idempotente por contrato; **o lote (`POST /acoes-em-lote`) não usa `Idempotency-Key`**: envia `{id, versao}` por item, é atômico e um reenvio com versões velhas vira 409/404 sem reaplicar (`tests/financas-consulta-servico.test.ts` "omite pagoEm/categoriaId..." e "propaga 409..."; `tests/lancamentos-consulta.test.tsx` provas de corpo exato, 409/404 e recarga, e "erro de rede mantém a seleção; a retentativa manual com a versão velha vira 409, sem reenvio automático"); o **histórico é leitura pura** (não grava e não tem retry cego); não há fila/offline: dado só em memória e erro exibido (`ErrorState`/`erroCarga`/`erro`). Testes: `tests/financas-contas-servico.test.ts`, `tests/financas-categorias-servico.test.ts`, `tests/financas-lancamentos-servico.test.ts`, `tests/financas-transferencias-servico.test.ts` "envia POST com Idempotency-Key..."; `tests/contas.test.tsx`, `tests/categorias.test.tsx`, `tests/lancamentos.test.tsx` e `tests/transferencias.test.tsx` "reusa a chave...", "renova a chave/Idempotency-Key...", "não dispara duas criações...", "401 encerra o formulário..." | Vale para as escritas financeiras seguintes: cada nova tela repete o padrão e o teste de reuso; revisar em F1-T10-mobile |
-| **M5** | Screenshot/app switcher expõe valores | Proteção de tela sensível é decisão de UX/plataforma; por padrão, não persistir e não colocar valor em notificação | `Aceito (RA8)` | A tela de Contas mostra o saldo inicial e, desde a F1-T05, o **realizado/previsto de cada conta e os dois totais** no card de saldos (`src/features/financas/ContasScreen.tsx`, `SaldosCard.tsx`); a de **Lançamentos** mostra **valor, descrição e nomes de conta/categoria** de cada lançamento e **valor/descrição e nomes de conta das transferências** na lista e no formulário (criação e edição, inclusive antes de salvar), com a observação no formulário; desde a F1-T06 ela também mostra o **texto de busca digitado**, os **filtros aplicados** (conta/categoria/período) e o **histórico** com valor/descrição e autor (`LancamentosScreen.tsx`, `FiltrosLancamentosSheet.tsx`, `HistoricoLancamentoScreen.tsx`); Categorias exibe **nomes livres digitados pelo usuário** (`CategoriasScreen.tsx`); todas entram na exposição de RA8; não há `expo-screen-capture`/`FLAG_SECURE`; plugins em `app.json:32-38` não incluem proteção de captura; os dados ficam só em memória e não há valor em notificação. A decisão de **aceitar** o risco está em RA8 (severidade média; revisar em F2/F1-T10) | F1-T10-mobile (checklist de release) e F2 (módulo habilitado); alternativa `expo-screen-capture`/blur fica como decisão do dono |
+| **M4** | Offline/retry cria lançamento duplicado ou "finge" sucesso | Escrita financeira só online; uma `Idempotency-Key` por envio, reutilizada no retry; sem fila offline de escrita; erro visível quando não há rede | `Mitigado (F1-T01/T02/T03/T04/T07-mobile — Contas, Categorias, Lançamentos, Transferências e Ajustes; F1-T06-mobile no lote)` | `src/services/financas.ts` envia `Idempotency-Key` **só** nos `POST` de criação (`/financas/contas`, `/financas/categorias`, `/financas/lancamentos`, `/financas/transferencias` e `/financas/ajustes`); `ContasScreen`/`CategoriasScreen`/`LancamentosScreen` geram a chave por envio e a reusam enquanto o payload não muda, renovando após sucesso, alteração dos dados ou 422 `CHAVE_IDEMPOTENCIA_REUTILIZADA` (`chaveDoEnvio`); um 5xx/rede/429 preserva a chave para a retentativa e um segundo toque no mesmo frame é bloqueado pela trava síncrona (`enviando`); `PUT` não envia a chave e a transferência usa a `versao` das duas pernas, o ajuste a `versao` lida; `DELETE` é idempotente por contrato; **o lote (`POST /acoes-em-lote`) não usa `Idempotency-Key`**: envia `{id, versao}` por item, é atômico e um reenvio com versões velhas vira 409/404 sem reaplicar (`tests/financas-consulta-servico.test.ts` "omite pagoEm/categoriaId..." e "propaga 409..."; `tests/lancamentos-consulta.test.tsx` provas de corpo exato, 409/404 e recarga, e "erro de rede mantém a seleção; a retentativa manual com a versão velha vira 409, sem reenvio automático"); o **histórico é leitura pura** (não grava e não tem retry cego); não há fila/offline: dado só em memória e erro exibido (`ErrorState`/`erroCarga`/`erro`). Testes: `tests/financas-contas-servico.test.ts`, `tests/financas-categorias-servico.test.ts`, `tests/financas-lancamentos-servico.test.ts`, `tests/financas-transferencias-servico.test.ts` e `tests/financas-ajustes-servico.test.ts` "envia POST com Idempotency-Key..." / "não segue o Location do 201"; `tests/contas.test.tsx`, `tests/categorias.test.tsx`, `tests/lancamentos.test.tsx`, `tests/transferencias.test.tsx` e `tests/ajustes.test.tsx` "reusa a chave...", "renova a chave/Idempotency-Key...", "não dispara duas criações...", "401 encerra o formulário..." | Vale para as escritas financeiras seguintes: cada nova tela repete o padrão e o teste de reuso; revisar em F1-T10-mobile |
+| **M5** | Screenshot/app switcher expõe valores | Proteção de tela sensível é decisão de UX/plataforma; por padrão, não persistir e não colocar valor em notificação | `Aceito (RA8)` | A tela de Contas mostra o saldo inicial e, desde a F1-T05, o **realizado/previsto de cada conta e os dois totais** no card de saldos (`src/features/financas/ContasScreen.tsx`, `SaldosCard.tsx`); a de **Lançamentos** mostra **valor, descrição e nomes de conta/categoria** de cada lançamento, **valor/descrição e nomes de conta das transferências** e **valor/descrição/direção dos ajustes** na lista e no formulário (criação e edição, inclusive antes de salvar), com a observação no formulário; desde a F1-T06 ela também mostra o **texto de busca digitado**, os **filtros aplicados** (conta/categoria/período/tipo) e o **histórico** com valor/descrição e autor (`LancamentosScreen.tsx`, `FiltrosLancamentosSheet.tsx`, `HistoricoLancamentoScreen.tsx`); Categorias exibe **nomes livres digitados pelo usuário** (`CategoriasScreen.tsx`); todas entram na exposição de RA8; não há `expo-screen-capture`/`FLAG_SECURE`; plugins em `app.json:32-38` não incluem proteção de captura; os dados ficam só em memória e não há valor em notificação. A decisão de **aceitar** o risco está em RA8 (severidade média; revisar em F2/F1-T10) | F1-T10-mobile (checklist de release) e F2 (módulo habilitado); alternativa `expo-screen-capture`/blur fica como decisão do dono |
 | **M6** | Câmera/anexos (F2-T11) com URL pública, tipo falso ou EXIF | Armazenamento privado autenticado, validação de tipo real/tamanho, remoção de EXIF/GPS | `Futuro (F2-T11)` | Não há câmera, `expo-image-picker`, upload ou anexo no app; `app.json:32-38` não declara permissão de câmera/galeria e `src/features/financas/` não tem fluxo de anexo | F2-T11 |
 | **M7** | Notificação/lembrete (F2-T09) mostra valor/descrição na lock screen | Notificação sem valor/descrição; abrir o app para ver o detalhe | `Futuro (F2-T09)` | Hoje o app só agenda lembrete de **tarefa** (`content: { title: 'Tarefa se aproximando', body: task.titulo }`) e foco (`src/services/reminders.native.ts:54-90`; `src/features/notifications/ReminderSync.tsx:12-25`); não há push externo nem notificação financeira. A regra vale para a F2: nada de valor/descrição de lançamento | F2-T09 (com teste de conteúdo da notificação) |
 | **M8** | MITM no app (Wi-Fi hostil, proxy) | HTTPS obrigatório em produção; sem pinning | `Aceito (R14)` | `src/services/config.ts:8,10-26` usa `https://organizaai.evox.net.br` e recusa HTTP remoto (`tests/config.test.ts` "mantém desenvolvimento local, mas não permite downgrade HTTP remoto"); o `app.json` **não declara** exceção ATS customizada, mas o **ATS efetivo do prebuild não foi verificado neste repositório** — confirmar no checklist do build assinado 3.4 e, se necessário, fixar `NSAllowsArbitraryLoads=false` via `ios.infoPlist`; **não há pinning**. O risco R14 foi assumido no documento web e revisado aqui | Revisar em F1-T10-mobile (decidir pinning ou manter aceito com revisão anual), checklist do build 3.4 e release 4.0 |
@@ -164,17 +179,20 @@ acrescenta a **busca/filtros** e o **histórico** (valor/descrição/autor) na c
 > (criação e edição, inclusive antes de salvar). Nada reatribuído.
 > **F1-T04-mobile (2026-12-01):** Transferências repetem o 401 na carga/escrita/exclusão (SM10), o storage zero
 > (M2) e a idempotência no POST (M4); **ampliam o RA8** a valor/descrição e nomes de conta da transferência na
-> linha e no formulário. A falha fechada de `TRANSFERENCIA` (D35/D44) foi removida; a de **`AJUSTE` continua com
-> F1-T07-mobile**. Nada reatribuído além disso.
+> linha e no formulário. A falha fechada de `TRANSFERENCIA` (D35/D44) foi removida. Nada reatribuído além disso.
 > **F1-T05-mobile (2026-12-01):** a leitura de saldos repete o 401 na própria leitura (SM10) e o storage zero (M2);
 > **amplia o RA8** a saldo realizado/previsto e aos dois totais na tela de Contas. É somente leitura (sem
 > `Idempotency-Key`, sem escrita nova). Nada reatribuído.
 > **F1-T06-mobile (2026-12-01):** a consulta paginada, os filtros, o lote e o histórico repetem o 401 em todas as
 > leituras e no lote (SM10), o storage zero inclusive do texto de busca (M2), o request sem `espacoId`/`usuarioId`
 > (M3) e o lote sem `Idempotency-Key` (M4); **ampliam o RA8** a texto de busca/filtros e histórico
-> (valor/descrição/autor). A falha fechada de **`AJUSTE` continua com F1-T07-mobile**; a rota legada, o teto de
-> 1.000 e o `Deprecation` saem na **F1-T10** (o app não a chama mais). O texto de busca pode aparecer no access log
-> do servidor — **R21 (web)**, dono infraestrutura/F1-T10. Nada mais reatribuído.
+> (valor/descrição/autor). A rota legada, o teto de 1.000 e o `Deprecation` saem na **F1-T10** (o app não a chama
+> mais). O texto de busca pode aparecer no access log do servidor — **R21 (web)**, dono infraestrutura/F1-T10.
+> Nada mais reatribuído.
+> **F1-T07-mobile (2026-12-01):** o ajuste de saldo repete o 401 na carga/escrita/exclusão (SM10), o storage zero
+> (M2), o id validado antes do `fetch` (M3) e a idempotência só no `POST` de criação (M4); **amplia o RA8** a
+> valor/descrição/direção de ajustes. A falha fechada de **`AJUSTE` (D35/D44) foi removida** com
+> `LancamentoNaoSuportadoError`. Nada reatribuído.
 
 | ID | Risco/ameaça descoberta | Estado | Evidência | Mitigação/ação | Dona |
 |---|---|---|---|---|---|
@@ -329,12 +347,11 @@ acrescenta a **busca/filtros** e o **histórico** (valor/descrição/autor) na c
     criação, edição e exclusão), `Idempotency-Key` no POST, `versao` no PUT, aviso de RN-014, conta/categoria
     arquivada só no histórico já usado, 409/404/401/413/422/429 e storage zero. Evidência nas linhas de
     M1/M2/M3/M4/M5/SM8/SM10 e em `docs/auto/DECISOES-F1.md` (D34–D45). **Limitações registradas:** a falha
-    fechada de `TRANSFERENCIA` foi removida na F1-T04-mobile; a de **`AJUSTE` continua até a F1-T07-mobile**
-    (D35/D44) — a flag `app.modulos.financas.habilitado` permanece `false` até lá e a F1-T07 remove o erro
-    tipado/teste; o limite de 1.000 da rota de compatibilidade (acima → 422 `CONSULTA_MUITO_AMPLA`) e a lista sem
-    virtualização foram **fechados na F1-T06-mobile** (o app usa `/consulta` e `FlatList`; a rota legada/teto saem
-    na F1-T10); não há saldo/totais na lista (F1-T05). Validação visual/leitor de tela em aparelho físico continua
-    com o dono.
+    fechada de `TRANSFERENCIA` foi removida na F1-T04-mobile e a de **`AJUSTE` na F1-T07-mobile** (D35/D44) — a
+    flag `app.modulos.financas.habilitado` permanece `false` até o fechamento da fase; o limite de 1.000 da rota de
+    compatibilidade (acima → 422 `CONSULTA_MUITO_AMPLA`) e a lista sem virtualização foram **fechados na
+    F1-T06-mobile** (o app usa `/consulta` e `FlatList`; a rota legada/teto saem na F1-T10); não há saldo/totais na
+    lista (F1-T05). Validação visual/leitor de tela em aparelho físico continua com o dono.
 16. **Transferências (F1-T04-mobile):** entregue em 2026-12-01 — linha consolidada das duas pernas (`Origem →
     Destino`, valor sem sinal, `completa`/`parcial`/`divergente`), modo Transferência no formulário da aba
     Lançamentos, `Idempotency-Key` no POST, `PUT`/`DELETE` por `grupoId` (UUID validado antes do `fetch`) com a
@@ -351,8 +368,9 @@ acrescenta a **busca/filtros** e o **histórico** (valor/descrição/autor) na c
     independente da lista com retry próprio, recarga pós-escrita/pull/"Atualizar", 401 → `expire` e storage zero.
     Evidência nas linhas de M1/M2/M3/M5/SM8/SM10 e em `docs/auto/DECISOES-F1.md` (D57–D64; rodada 1 D65–D69).
     **Limitações:** filtros/paginação foram entregues na **F1-T06**; dashboard/medição de p95 e a borda do total
-    com perna arquivada são F1-T08; ajuste é F1-T07; resposta fora do contrato vira erro com retry (o `—` fica
-    como defesa do formatador); validação visual/leitor de tela em aparelho físico continua com o dono.
+    com perna arquivada são F1-T08; o ajuste foi entregue na **F1-T07-mobile**; resposta fora do contrato vira
+    erro com retry (o `—` fica como defesa do formatador); validação visual/leitor de tela em aparelho físico
+    continua com o dono.
 18. **Consulta/filtros/lote/histórico (F1-T06-mobile):** entregue em 2026-12-01 — a lista migra para
     `/lancamentos/consulta` (cursor keyset, `limite` 50) em `FlatList` com pull-to-refresh/"Carregar mais" sem
     duplicar; filtros em bottom sheet (período/conta/categoria/status/tipo/texto só em memória, `de > ate` no
@@ -360,9 +378,18 @@ acrescenta a **busca/filtros** e o **histórico** (valor/descrição/autor) na c
     ações atômicas, `{id, versao}` e sem `Idempotency-Key`; histórico em tela própria por lançamento/perna, sem
     IP/UA. Evidência nas linhas de M1/M2/M3/M4/M5/SM8/SM10 e em `docs/auto/DECISOES-F1.md` (D70–D80).
     **Limitações:** keyset não é snapshot (toda escrita recarrega a primeira página); data parcial no filtro não
-    vira filtro; busca full scan e `?texto=` no access log (R21, infra/F1-T10); `AJUSTE` continua fechado até a
-    F1-T07; a rota legada/teto/`Deprecation` saem na F1-T10; validação visual/leitor de tela em aparelho físico
-    continua com o dono.
+    vira filtro; busca full scan e `?texto=` no access log (R21, infra/F1-T10); a rota legada/teto/`Deprecation`
+    saem na F1-T10; validação visual/leitor de tela em aparelho físico continua com o dono.
+19. **Ajuste de saldo (F1-T07-mobile):** entregue em 2026-12-01 — modo “Ajuste de saldo” no formulário da aba
+    Lançamentos (direção `POSITIVO`/`NEGATIVO` → Entrada/Saída, `pagoEm` opcional, **sem categoria/moeda**),
+    `POST /financas/ajustes` com `Idempotency-Key` e `PUT`/`DELETE /financas/ajustes/{id}` com a `versao` lida
+    (só no PUT; `Location` não seguido); resposta validada com `direcaoAjuste`; linha com sinal da direção,
+    “Sem categoria” e “Ajuste de entrada/saída”; filtro `tipo=AJUSTE`; ajuste **fora do lote** (sem checkbox,
+    ignorado por “Selecionar todos” e pelo corpo); histórico com “Direção do ajuste”; 409/404 encerram a edição e
+    recarregam, 422/429 (`Retry-After`)/401 no padrão e storage zero. Evidência nas linhas de
+    M1/M2/M3/M4/M5/SM8/SM10 e em `docs/auto/DECISOES-F1.md` (D89–D97). **Limitações:** `direcaoAjuste` nulo num
+    `AJUSTE` é resposta fora do contrato (retry; a API/DB garantem a direção); a aba "+" segue com F1-T09 e o
+    dashboard com F1-T08; validação visual/leitor de tela em aparelho físico continua com o dono.
 
 ## 6. Assinatura
 
@@ -393,9 +420,10 @@ versão corrigida após a auditoria da rodada 1.**
   (401 na carga/escrita/exclusão, storage zero, ids opacos e URL sem `usuarioId`). A decisão de screenshot (RA8)
   não muda, mas o **escopo** foi ampliado a **valor e descrição de lançamentos na lista e no formulário**
   (criação e edição, inclusive antes de salvar), com a observação e os nomes de conta/categoria. **Limitações
-  registradas** (D35/D44): tipos `TRANSFERENCIA`/`AJUSTE` criados no web fazem a lista falhar fechada com
-  mensagem própria até F1-T04/T07-mobile (flag `app.modulos.financas.habilitado` permanece `false`); o limite de
-  1.000 da rota de compatibilidade (acima → 422 `CONSULTA_MUITO_AMPLA`) e a lista sem virtualização são F1-T06.
+  registradas** (D35/D44): os tipos `TRANSFERENCIA`/`AJUSTE` criados no web faziam a lista falhar fechada até
+  F1-T04/T07-mobile — as duas falhas foram removidas nas tarefas donas (a flag `app.modulos.financas.habilitado`
+  permanece `false`); o limite de 1.000 da rota de compatibilidade (acima → 422 `CONSULTA_MUITO_AMPLA`) e a lista
+  sem virtualização foram fechados na F1-T06.
   Evidência: gate full verde — 30 suítes/349 testes; testes citados em M1/M2/M3/M4/M5/SM8/SM10; decisões
   D34–D45 (entrega + rodada 1 de revisão).
 - **Revisão F1-T04-mobile (2026-12-01, modo autônomo):** quarta tela de negócio (transferências na aba
@@ -404,9 +432,8 @@ versão corrigida após a auditoria da rodada 1.**
   tela na evidência (401 na escrita, storage zero, `grupoId` UUID opaco validado antes do `fetch` e URL sem
   `usuarioId`). A decisão de screenshot (RA8) não muda, mas o **escopo** foi ampliado a **valor/descrição e nomes
   de conta das transferências** na linha e no formulário (criação e edição, antes de salvar). A falha fechada de
-  `TRANSFERENCIA` foi **removida**; a de **`AJUSTE` continua com F1-T07-mobile** e a flag
-  `app.modulos.financas.habilitado` permanece `false` até lá. Evidência: gate full verde — 33 suítes/397 testes;
-  testes citados em M1/M2/M3/M4/M5/SM8/SM10; decisões D46–D52.
+  `TRANSFERENCIA` foi **removida** e a flag `app.modulos.financas.habilitado` permanece `false`. Evidência: gate
+  full verde — 33 suítes/397 testes; testes citados em M1/M2/M3/M4/M5/SM8/SM10; decisões D46–D52.
 - **Revisão F1-T05-mobile (2026-12-01, modo autônomo):** leitura de **saldos** na tela de Contas
   (`GET /api/financas/saldos`), sem escrita nova. **Nenhum item promovido**: M4 continua `Mitigado` (rota somente
   leitura, sem `Idempotency-Key`); M1/M2/M3 ganham a leitura na evidência (401 nos saldos → `expire`, storage zero,
@@ -424,25 +451,34 @@ versão corrigida após a auditoria da rodada 1.**
   `usuarioId`, histórico por id opaco **sem rota/deep link**). A decisão de screenshot (RA8) não muda, mas o
   **escopo** foi ampliado ao **texto de busca**, aos **chips de filtros aplicados** e ao **histórico**
   (valor/descrição/autor); o texto de busca pode aparecer no access log do servidor — **R21 (web)**,
-  infraestrutura/F1-T10. A rota legada deixa de ser chamada pelo app (remoção/teto/`Deprecation` na F1-T10);
-  `AJUSTE` continua fechado até a F1-T07-mobile. Rodada 1: 404 de filtro com recarga única, "Carregar mais"/histórico
-  401 e retentativa manual do lote cobertos (D81–D88), sem promoção de status. Evidência: gate full verde — **40
-  suítes/488 testes**; testes citados em M1/M2/M3/M4/M5/SM8/SM10; decisões D70–D88.
+  infraestrutura/F1-T10. A rota legada deixa de ser chamada pelo app (remoção/teto/`Deprecation` na F1-T10).
+  Rodada 1: 404 de filtro com recarga única, "Carregar mais"/histórico 401 e retentativa manual do lote cobertos
+  (D81–D88), sem promoção de status. Evidência: gate full verde — **40 suítes/488 testes**; testes citados em
+  M1/M2/M3/M4/M5/SM8/SM10; decisões D70–D88.
+- **Revisão F1-T07-mobile (2026-12-01, modo autônomo):** **ajuste de saldo** na aba Lançamentos (direção
+  Entrada/Saída, rota própria `/ajustes` para criar/editar/excluir, filtro `tipo=AJUSTE`, fora do lote e
+  histórico com a direção). **Nenhum item promovido**: M4 continua `Mitigado` (chave só no `POST`; `PUT`/`DELETE`
+  pela rota própria com a `versao`); M1/M2/M3 ganham a escrita/edição/exclusão do ajuste na evidência (401 na
+  escrita e exclusão → `expire`, storage zero, id validado antes do `fetch`, request sem id de espaço/usuário). A
+  decisão de screenshot (RA8) não muda, mas o **escopo** foi ampliado a **valor/descrição/direção de ajustes** na
+  lista e no formulário. A **falha fechada de `AJUSTE` (D35/D44) foi removida** e o `LancamentoNaoSuportadoError`
+  apagado. Evidência: gate full verde — **43 suítes/522 testes**; testes citados em M1/M2/M3/M4/M5/SM8/SM10;
+  decisões D89–D97.
 - **O que esta assinatura cobre:** a seção 8 do threat model do módulo (M1–M10) revisada contra o código e os testes
   do app; as ameaças/riscos descobertos na F0 (SM1–SM14); os riscos aceitos R14, R21 (web) e RA1–RA8; as telas
-  financeiras de Contas (com saldos), Categorias, Lançamentos, Transferências, a consulta/filtros, o lote e o
-  histórico e a evidência de gate da revisão F1 (40 suítes/488 testes). Ela declara o que o app **já controla**, o
-  que está **parcial** e o que depende de fase.
+  financeiras de Contas (com saldos), Categorias, Lançamentos, Transferências, Ajustes, a consulta/filtros, o lote
+  e o histórico e a evidência de gate da revisão F1 (43 suítes/522 testes). Ela declara o que o app **já controla**,
+  o que está **parcial** e o que depende de fase.
 - **O que esta assinatura não cobre:** o documento web §8 **continua marcado como pendente** de revisão/assinatura
   até o dono linkar este arquivo; nenhum arquivo do `organiza-ai-web` foi editado. Não cobre as demais telas
-  financeiras (F1-T07, F2+), anexos/notificações (F2), exportação/importação (F3), IA/Open Finance (F4),
+  financeiras (F1-T08, F2+), anexos/notificações (F2), exportação/importação (F3), IA/Open Finance (F4),
   os gaps de código reatribuídos a F1-T10/3.4/LGPD, a prova em PostgreSQL/CI do documento web, nem substitui a
   revisão humana antes do release 4.0.
 - **Decisão registrada:** `docs/auto/DECISOES-F0.md` — seção F0-T09-mobile (D60–D70) e "Correções da auditoria da
   F0-T09-mobile" (D67–D70); `docs/auto/DECISOES-F1.md` — F1-T01-mobile (D1–D9, correções D10–D17), F1-T02-mobile
   (D18–D27, correções D28–D33), F1-T03-mobile (D34–D40, correções D41–D45), F1-T04-mobile (D46–D52),
-  F1-T05-mobile (D57–D64, rodada 1 D65–D69) e F1-T06-mobile (D70–D80, rodada 1 D81–D88). Os commits locais seguem o
-  `npm run verify` full verde, na branch `fase/F1`; sem push.
+  F1-T05-mobile (D57–D64, rodada 1 D65–D69), F1-T06-mobile (D70–D80, rodada 1 D81–D88) e F1-T07-mobile (D89–D97).
+  Os commits locais seguem o `npm run verify` full verde, na branch `fase/F1`; sem push.
 - **Revisores:** o `reviewer` e o `security-auditor` são chamados pelo orquestrador depois desta entrega (modo
   Desktop, etapa pulada pelo executor).
 
@@ -450,12 +486,12 @@ versão corrigida após a auditoria da rodada 1.**
 
 Atualizar este documento quando:
 
-- mudar a **escrita financeira** (as três primeiras nasceram na F1-T01/F1-T02/F1-T03 e a transferência na
-  F1-T04 — `Idempotency-Key` no `POST` de contas, categorias, lançamentos e transferências, `versao`, telas usando
-  `traduzirErroApi`; próximas telas repetem o padrão);
+- mudar a **escrita financeira** (as três primeiras nasceram na F1-T01/F1-T02/F1-T03, a transferência na
+  F1-T04 e o ajuste na F1-T07 — `Idempotency-Key` no `POST` de contas, categorias, lançamentos, transferências e
+  ajustes, `versao`, telas usando `traduzirErroApi`; próximas telas repetem o padrão);
 - mudar a **leitura financeira** que expõe dinheiro (saldos realizado/previsto e totais desde a F1-T05; a
-  consulta/filtros e o histórico desde a F1-T06; o dashboard da F1-T08 repete o padrão de só formatar centavos +
-  moeda);
+  consulta/filtros e o histórico desde a F1-T06; o ajuste com sinal da direção desde a F1-T07; o dashboard da F1-T08
+  repete o padrão de só formatar centavos + moeda);
 - mudar as **ações em lote** (teto de 100, `{id, versao}`, sem `Idempotency-Key`) ou o **histórico** (campos
   conhecidos, sem IP/UA, cursor) — D70–D80;
 - entrar **modo offline/fila de escrita** (hoje proibido; exige ADR e teste de duplicidade);

@@ -1,7 +1,7 @@
 import { ApiError } from '../src/services/api';
 import {
   atualizarLancamento, consultarLancamentos, criarLancamento, excluirLancamento,
-  LancamentoNaoSuportadoError, lerConsulta, lerLancamentos,
+  lerConsulta, lerLancamentos,
 } from '../src/services/financas';
 import {
   LancamentoFinanceiro, LancamentoFinanceiroCriacao,
@@ -22,6 +22,7 @@ const lancamento: LancamentoFinanceiro = {
   categoriaId: 34,
   grupoTransferenciaId: null,
   direcaoTransferencia: null,
+  direcaoAjuste: null,
   observacao: 'Restaurante',
   versao: 0,
   criadoEm: '2026-11-29T15:04:05.123456Z',
@@ -112,7 +113,7 @@ describe('consultarLancamentos', () => {
     }
   });
 
-  it('recusa AJUSTE com erro próprio (D35/D44) e aceita a perna de transferência (F1-T04)', () => {
+  it('aceita AJUSTE na leitura (F1-T07) e a perna de transferência (F1-T04)', () => {
     const perna = {
       ...lancamento,
       tipo: 'TRANSFERENCIA',
@@ -120,9 +121,20 @@ describe('consultarLancamentos', () => {
       grupoTransferenciaId: '7b0d1e2a-4c3f-4a55-9b7e-2f8c1d0a6e44',
       direcaoTransferencia: 'SAIDA',
     };
-    expect(lerLancamentos([lancamento, perna])).toHaveLength(2);
-    expect(() => lerLancamentos([lancamento, { ...lancamento, id: 99, tipo: 'AJUSTE' }]))
-      .toThrow(LancamentoNaoSuportadoError);
+    const ajuste = {
+      ...lancamento,
+      id: 99,
+      tipo: 'AJUSTE',
+      categoriaId: null,
+      direcaoAjuste: 'POSITIVO',
+    };
+    expect(lerLancamentos([lancamento, perna, ajuste])).toHaveLength(3);
+    expect(() => lerLancamentos([{ ...ajuste, direcaoAjuste: null }]))
+      .toThrow('Resposta inesperada do servidor.');
+    expect(() => lerLancamentos([{ ...ajuste, direcaoAjuste: 'ENTRADA' }]))
+      .toThrow('Resposta inesperada do servidor.');
+    expect(() => lerLancamentos([{ ...ajuste, categoriaId: 34 }]))
+      .toThrow('Resposta inesperada do servidor.');
     expect(() => lerLancamentos([{ ...lancamento, tipo: 'RECEITA_ESTORNADA' }]))
       .toThrow('Resposta inesperada do servidor.');
   });

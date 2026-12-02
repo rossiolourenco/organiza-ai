@@ -1,7 +1,7 @@
 import { ApiError } from '../src/services/api';
 import {
   atualizarTransferencia, consultarLancamentos, criarTransferencia, excluirTransferencia,
-  lerLancamentos, lerTransferencia, LancamentoNaoSuportadoError,
+  lerLancamentos, lerTransferencia,
 } from '../src/services/financas';
 import { TransferenciaCriacao, TransferenciaFinanceira } from '../src/types/financas';
 
@@ -268,6 +268,7 @@ describe('lerLancamentos com pernas de transferência', () => {
       categoriaId: null,
       grupoTransferenciaId: GRUPO,
       direcaoTransferencia: 'SAIDA',
+      direcaoAjuste: null,
       observacao: null,
       versao: 0,
       criadoEm: '2026-11-29T15:04:05.123456Z',
@@ -281,7 +282,7 @@ describe('lerLancamentos com pernas de transferência', () => {
     expect(lerLancamentos([perna({ grupoTransferenciaId: null, direcaoTransferencia: 'ENTRADA' })])).toHaveLength(1);
   });
 
-  it('recusa a perna fora do contrato e mantém AJUSTE como não suportado', () => {
+  it('recusa a perna fora do contrato e aceita o ajuste completo (F1-T07)', () => {
     const invalidas = [
       perna({ categoriaId: 34 }),
       perna({ direcaoTransferencia: null }),
@@ -289,12 +290,15 @@ describe('lerLancamentos com pernas de transferência', () => {
       perna({ grupoTransferenciaId: 'x' }),
       perna({ tipo: 'DESPESA', categoriaId: null }),
       perna({ tipo: 'DESPESA' }),
+      perna({ tipo: 'TRANSFERENCIA', direcaoAjuste: 'POSITIVO' }),
     ];
     for (const invalida of invalidas) {
       expect(() => lerLancamentos([invalida])).toThrow('Resposta inesperada do servidor.');
     }
-    expect(() => lerLancamentos([perna({ tipo: 'AJUSTE' })]))
-      .toThrow(LancamentoNaoSuportadoError);
+    expect(lerLancamentos([perna({
+      tipo: 'AJUSTE', categoriaId: null, grupoTransferenciaId: null,
+      direcaoTransferencia: null, direcaoAjuste: 'POSITIVO',
+    })])).toHaveLength(1);
   });
 
   it('consultarLancamentos valida a página com as duas pernas', async () => {

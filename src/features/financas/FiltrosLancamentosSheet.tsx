@@ -35,7 +35,7 @@ function ErroDoCampo({ texto }: { texto: string | null }) {
     style={{ color: colors.danger, fontSize: tokens.font.caption }}>{texto}</Text>;
 }
 
-const TIPOS_FILTRO: readonly TipoLancamento[] = ['RECEITA', 'DESPESA', 'TRANSFERENCIA'];
+const TIPOS_FILTRO: readonly TipoLancamento[] = ['RECEITA', 'DESPESA', 'TRANSFERENCIA', 'AJUSTE'];
 
 /**
  * Bottom sheet dos filtros da consulta de lançamentos (F1-T06-mobile, RF-032).
