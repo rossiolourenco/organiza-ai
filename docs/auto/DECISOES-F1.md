@@ -1573,3 +1573,76 @@
   física não é permitida no ambiente do executor); o rascunho do "+" não sobrevive à troca de módulo/fechar o app
   (D117); validação em aparelho físico e os itens de F1-T10/3.4/LGPD continuam abertos.
 - **Motivo:** a correção tem prova observável e o que continua pendente está explícito.
+
+## F1-T10-mobile — E2E de tela, roteiro de aparelho e checklist de release (2026-12-02)
+
+### D125 — E2E de tela com a árvore real de `app/` e `fetch` no envelope, sem dependência nova
+- **Contexto:** a Fase 1 provou cada tela isoladamente, mas não havia um teste que percorresse o MVP no app pelas
+  rotas/abas reais. A spec `F1-T10` §5 deixa o app para a parte `-mobile`; Detox/Playwright exigiriam dependência e
+  build nativo, o que é critério de escalonamento.
+- **Opções:** (a) Jest + Testing Library com `renderRouter('./app')` (árvore real) e `fetch` mockado no envelope;
+  (b) Detox/E2E nativo; (c) só o roteiro manual.
+- **Escolha:** (a). `tests/financas-mvp-e2e.test.tsx` monta os layouts, tabs e telas **de verdade** a partir de
+  `./app` (sem recriar o mapa de rotas) e mocka só a borda HTTP com os corpos do contrato (`{itens,proximoCursor,
+  temMais}`, `{afetados}`, Problem Details). São **6 testes**: fluxo completo (seletor/flag → Resumo → Contas →
+  Categorias → Lançamentos → consulta/filtro/"Carregar mais" → lote → histórico → "+" → Planejar), 409 na edição de
+  conta, 409 no lote, 401 na leitura do resumo, 401 na escrita do rápido e flag desligada (`/financas` volta ao
+  Início sem chamar rota financeira).
+- **Motivo:** (b) adicionaria dependência/build nativo e ficaria fora do gate local; (c) não protege contra
+  regressão nem entra no `npm run verify`. O caminho escolhido exercita a navegação/abas reais, o contrato de rede
+  (corpo exato, `Idempotency-Key`, `versao`, ausência de `usuarioId`/`espacoId`) e o estado da tela no mesmo teste,
+  como o E2E do web (D280).
+
+### D126 — Valores e pontos-chave do E2E: §12.2, filtros/paginação/pontos de 401 e 409
+- **Contexto:** o E2E precisa de valores exatos sem recalcular no cliente e de casos de sessão/concorrência nos
+  pontos em que uma pessoa realmente é interrompida.
+- **Escolha:** o resumo usa os valores do E2E da API (§12.2: 396000/231000/300000/176500/123500; arquivadas 1500;
+  Moradia/Alimentação/Saúde; Aluguel/Freela) e a tela prova que **não** soma os blocos (a soma das ativas com as
+  arquivadas, `R$ 3.975,00`, não aparece).
+  Contas são criadas de verdade pelo app (`Corrente` 100000 e `Poupança` 0) e o card mostra realizado/previsto
+  literais do servidor; a categoria `Restaurante` é criada como subcategoria de `Alimentação`; lançamentos
+  despesa/receita pagos, transferência e ajuste pendentes são criados e conferidos no corpo exato; a consulta é
+  paginada com `cursor=cursor-2`, filtrada por `status=PENDENTE`, limpa de volta a `?limite=50`; o lote envia
+  `{acao:'MARCAR_PENDENTE', itens:[{id, versao}]}` **sem** `Idempotency-Key`; o histórico lê `?limite=50`, mostra
+  "Alterado/Pagamento/Você" e **não** renderiza `ip`/`userAgent` presentes no snapshot; o rápido cria `Café` com
+  `pagoEm` nulo e `Idempotency-Key`. **401:** leitura do Resumo e escrita do rápido encerram a sessão e levam ao
+  login. **409:** edição de conta e lote limpam o estado e recarregam com a mensagem do servidor.
+- **Motivo:** são os critérios de aceite da parte mobile (§9/§10) e os mesmos valores do E2E HTTP da `-api`, o que
+  detecta divergência de contrato/regressão de tela sem inventar cálculo no cliente.
+
+### D127 — Prova de storage zero no E2E e o que depende do aparelho
+- **Contexto:** "nada vai para `AsyncStorage`/`SecureStore`" precisa de prova observável; a sessão do teste é
+  mockada como nas demais suítes, então o E2E consegue provar que **as telas financeiras** não gravam, mas não o
+  comportamento do Keychain/NSURLSession do aparelho.
+- **Escolha:** spy em `AsyncStorage.setItem` e `SecureStore.setItemAsync` durante todo o fluxo; ao final, as chaves
+  gravadas são apenas `organiza-modulo-ativo` e `organiza.focus.v2:*`, e nenhum valor contém nomes/valores/
+  descrições/filtros do cenário (M2/W4); `SecureStore.setItemAsync` não é chamado. A sessão é mockada por
+  `sessionStorage` (padrão das suítes) e o 401 prova `sessionStorage.write(null)`.
+- **Motivo:** o teste precisa ser determinístico e não depender de Keychain real. A prova em aparelho (backup do
+  token, cache HTTP e app switcher) fica no roteiro D128 e **não** é apresentada como feita.
+
+### D128 — Roteiro manual `docs/financas/E2E-MOBILE.md`: só o aparelho, pendente do dono
+- **Contexto:** ATS/HTTPS efetivo, cache nativo, backup do Keychain, app switcher, teclado/Safe Area/leitor de
+  tela e Hermes sem Web Crypto não são provados por Jest/TL; a decisão de pinning/RA8/SM11/SM12 é do dono.
+- **Escolha:** criar o roteiro com pré-condições de segurança (build de produção em ensaio, conta `@demo.invalid`,
+  nunca produção), M1–M7 (ATS/origem, cache, backup iOS, app switcher/RA8, teclado/acessibilidade, Hermes/D7,
+  sessão/caches fora das telas), a tabela do que **não** é automatizado com dono/gatilho e um registro de execução
+  vazio. O documento afirma em duas seções que **nada foi executado nesta tarefa** e que §9.2/§9.3/§10 seguem
+  pendentes do dono.
+- **Motivo:** o modo autônomo pode documentar e cobrar, não assinar no lugar do dono. Sem esse roteiro, o checklist
+  §9/§10 ficaria com itens de aparelho sem instrução reproduzível.
+
+### D129 — Fechamento da F1 mobile: evidência, status honesto e pendências do dono
+- **Contexto:** é a última parte `-mobile`; não pode promover status do threat model sem prova nem implementar
+  decisões do dono (pinning/ATS/backup/blur/flag).
+- **Escolha:** `npm test -- --silent` fecha **49 suítes / 596 testes** (590 + 6 do E2E) e `npm run verify` full
+  (typecheck, lint, Jest e export Web/iOS/Android) fecha verde — os números finais estão no PROGRESS e no PR.
+  O checklist §9.1 (fluxo do MVP) e §9.4 (gate) passam a ter **evidência do app**; §9.2/§9.3 e §10 (R14/ATS/backup/
+  caches/guarda de build/revisão humana) **continuam pendentes do dono**, com dono/gatilho no roteiro e no threat
+  model. **Nenhum status** de M1/M2/M3/M5/M8/M10/SM10/SM11/SM12/SM14/RA5/RA6/RA7/RA8 foi promovido.
+  `FinancasPlaceholder.tsx` continua no repositório: a remoção física não é executada neste ambiente (o mesmo
+  limite da D124); fica como pendência do dono. A flag `app.modulos.financas.habilitado` continua `false` em
+  produção. Nenhuma dependência nova, nenhum arquivo do `organiza-ai-web` editado e nenhum arquivo de
+  Tarefas/shell alterado.
+- **Motivo:** fecha a fase com prova observável e uma lista explícita do que depende de build/aparelho/decisão do
+  dono, sem transformar risco aceito em mitigação.

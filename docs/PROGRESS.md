@@ -1,6 +1,6 @@
 # Progresso — Organiza Aí Mobile
 
-_Última atualização: 2026-12-01_
+_Última atualização: 2026-12-02_
 
 > Modelo: `dev-standards/00-bootstrap/progress-template.md`. Lido no início de toda sessão e atualizado no fim
 > (`/wrap-up`). Backlog: `../organiza-ai-web/docs/financas/ROADMAP-4.0.md`.
@@ -8,8 +8,8 @@ _Última atualização: 2026-12-01_
 ## Estado atual
 - Fase/marco: versão 3.3.1-rc.2 (publicação pendente). Módulo Finanças: **F0-T04-mobile, F0-T08-mobile,
   F0-T09-mobile, F1-T01-mobile, F1-T02-mobile, F1-T03-mobile, F1-T04-mobile, F1-T05-mobile, F1-T06-mobile,
-  F1-T07-mobile, F1-T08-mobile e F1-T09-mobile concluídas** (seletor/casca com flag e preferência local; dinheiro
-  em centavos, data sem fuso, Problem Details e os campos `CampoDinheiro`/`CampoData`; **Contas financeiras**;
+  F1-T07-mobile, F1-T08-mobile, F1-T09-mobile e F1-T10-mobile concluídas** (seletor/casca com flag e preferência local;
+  dinheiro em centavos, data sem fuso, Problem Details e os campos `CampoDinheiro`/`CampoData`; **Contas financeiras**;
   **Categorias financeiras** em dois níveis com conjunto padrão; **Lançamentos** de receita/despesa com
   pago/pendente por `pagoEm`; **Transferências** entre contas como uma linha neutra, editáveis/excluíveis pelo
   `grupoId`; **Saldos** realizado/previsto e totais do servidor na tela de Contas; **consulta paginada** com
@@ -17,7 +17,9 @@ _Última atualização: 2026-12-01_
   saldo** com direção, rota própria e fora do lote; **resumo/dashboard** na aba Resumo com saldo ativo/arquivadas,
   previsto do fim do mês, fluxos e resultado literais, despesas por categoria raiz e próximas contas; **lançamento
   rápido** na aba "+" com despesa/hoje/pendente, conta/categoria lembradas em memória e "Usar formulário
-  completo"). Falta fechar a F0 no web (linkar a assinatura no §8) e abrir o PR.
+  completo"; **E2E de tela do MVP** com a árvore real de `app/`, 401/409 e storage zero, e o roteiro de aparelho
+  `docs/financas/E2E-MOBILE.md`). As partes `-mobile` da F1 estão fechadas no app. Falta fechar a F0 no web
+  (linkar a assinatura no §8), a assinatura do §9/§10 do checklist pelo dono e abrir o PR.
 - Funcionando: módulo Tarefas completo; dev-standards v2.0.0 como submódulo, com gate e CI atualizados; seletor de
   módulo lê `GET /api/modulos` uma vez por sessão (falha fechada) e lembra o último módulo por aparelho; Finanças >
   Planejar abre as telas de Contas e Categorias (rotas ocultas, sem aba nova) e a aba **Lançamentos** lista, cria,
@@ -34,28 +36,35 @@ _Última atualização: 2026-12-01_
   categoria raiz e as próximas contas pendentes, tudo calculado no servidor; desde a F1-T09 a aba **"+"** é o
   **lançamento rápido** (despesa, data de hoje, pendente, conta/categoria lembradas só em memória com fallback da
   única conta ativa, foco na descrição e "Usar formulário completo" para transferência/ajuste), e a lista/Resumo
-  revalidam no foco quando o rápido cria.
-- Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; telas
-  financeiras restantes (orçamento) e F1-T10.
+  revalidam no foco quando o rápido cria; desde a F1-T10 o **E2E de tela do MVP** percorre as rotas/abas reais de
+  `app/` (seletor/flag, Resumo, Contas com saldos, Categorias, Lançamentos com filtro/"Carregar mais"/lote/
+  histórico, rápido e Planejar) com 401/409 e a prova de storage zero, e o roteiro `docs/financas/E2E-MOBILE.md`
+  descreve o que só o aparelho prova (pendente do dono).
+- Incompleto: primeira execução do CI com o checkout do submódulo privado; build assinado/publicação; o **roteiro
+  de aparelho** (ATS/HTTPS, cache HTTP, backup do token, app switcher/RA8, teclado/leitor de tela e Hermes) e os
+  itens §9.2/§9.3/§10 do checklist continuam **pendentes do dono**; telas financeiras restantes (orçamento).
 
 ## Em andamento
 - [ ] Fechar a F0 no `organiza-ai-web`: linkar `docs/financas/THREAT-MODEL-MOBILE.md` na seção 8 do
   `docs/financas/THREAT-MODEL.md` e marcar a F0-T09 no roadmap (o orquestrador atualiza sem commit; o dono commita
   o web; o executor não edita o web).
-- [ ] F1-T10 mobile (checklist de release do módulo) e o fechamento de F1 no web; a F1-T09-mobile já preencheu a
-  aba "+" (lançamento rápido). As partes `-mobile` de **F1-T04, F1-T07, F1-T08 e F1-T09** estão no app — a condição
-  da flag do D231/D35 está atendida; falta a F1-T10 para o checklist de liberação.
+- [ ] **Checklist de release 4.0 (§9/§10 do web):** a evidência do app para §9.1 (fluxo do MVP) e §9.4 (gate) está
+  registrada; **§9.2/§9.3 e §10** (R14/pinning, ATS, backup do token, caches LGPD, guarda de build, revisão humana
+  do threat model) seguem **pendentes do dono**, com dono/gatilho em `docs/financas/E2E-MOBILE.md` e no threat
+  model. A F1-T10 fica 🟨 até a assinatura do dono e o PR.
 
 ## Próximas tarefas
 1. Fechar a F0 no web (assinatura mobile linkada no §8) e abrir o PR da `fase/F0`.
 2. Acompanhar a primeira execução do `CI Mobile` (secret `DEV_STANDARDS_TOKEN` já criado).
 3. Publicar o 3.3.1 nas lojas (pré-requisito).
 4. Upgrade do Expo SDK (P0 do 3.4, advisories) — **pendência do dono**, fora do escopo das sub-tarefas da F0.
-5. F1-T10 mobile (checklist de release, limpeza da rota legada e fechamento de F1) com os contratos do web.
+5. Executar o roteiro `docs/financas/E2E-MOBILE.md` no build de produção/ensaio (aparelho físico) e assinar §9–§10;
+   decidir R14/pinning, backup do token iOS, guarda `!IS_PRODUCTION_API` (3.4) e o RA8/blur — dono.
 
 ## Decisões recentes
 | Data | Decisão | Registro |
 |---|---|---|
+| 2026-12-02 | F1-T10-mobile: **E2E de tela do MVP** em `tests/financas-mvp-e2e.test.tsx` com a **árvore real de `app/`** (`renderRouter('./app')`, sem recriar o mapa) e `fetch` mockado no envelope do contrato — 6 testes: fluxo seletor/flag → Resumo (valores do §12.2, sem somar blocos) → Contas (criar com `Idempotency-Key`, saldos literais) → Categorias (subcategoria) → Lançamentos (despesa/receita/transferência/ajuste, `cursor`, `status=PENDENTE`, "Carregar mais", lote com `{id,versao}` sem chave e histórico sem IP/UA) → "+" (rápido) → Planejar; **401** na leitura do Resumo e na escrita do rápido, **409** na edição de conta e no lote e **flag desligada** (volta ao Início sem chamar rota financeira); **storage zero** (`AsyncStorage` só módulo/foco, sem dados financeiros; `SecureStore.setItemAsync` não chamado). Roteiro manual novo `docs/financas/E2E-MOBILE.md` (M1–M7: ATS/HTTPS, sem campo de servidor, cache HTTP, backup iOS, app switcher/RA8, teclado/Safe Area/leitor de tela, Hermes/sem Web Crypto e sessão/caches) **não executado** — §9.2/§9.3/§10 seguem pendentes do dono. Gate **49 suítes / 596 testes** | `docs/auto/DECISOES-F1.md` (D125–D129), `docs/financas/E2E-MOBILE.md` |
 | 2026-12-02 | F1-T09-mobile (rodada 1): a aba "+" **revalida contas/categorias no foco** (preserva rascunho e seleção válida; cobre a primeira conta criada em Planejar), a memória do rápido é **limpa no logout/expire do `AuthProvider`** e o pedido de "formulário completo" é **por usuário**; `criarLancamento`/`atualizarLancamento` passam por `corpoDoLancamento` (allowlist do contrato antes do `fetch`), o refoco da descrição acontece no render seguinte (campo remontado com `autoFocus`, já editável), o feedback de sucesso vira `role=alert` + região viva e `contaValida`/`categoriaValida` endurecem o nome (80/60, sem `U+202E`). Testes de `pagoEm`, 422 `CHAVE_IDEMPOTENCIA_REUTILIZADA`, revisão no sucesso, guarda do D117, categoria arquivada na fixture e deep link da aba com a flag desligada. `FinancasPlaceholder` sem imports vira legado (remoção na F1-T10). Gate **48 suítes / 590 testes** | `docs/auto/DECISOES-F1.md` (D120–D124) |
 | 2026-12-01 | F1-T09-mobile: a aba **"+"** deixa o placeholder e vira o **lançamento rápido** (`LancamentoRapidoScreen`) com tipo só Receita/Despesa, descrição com foco, valor (`CampoDinheiro`), data editável (`dataHojeApi`), conta/categoria lembradas **só em memória** por usuário (ativas e da natureza; fallback para a única conta ativa) e `pagoEm` nulo. Escrita reusa `criarLancamento` com `Idempotency-Key` por sessão do formulário, trava de duplo envio, campos bloqueados, `errors[]`, 409/404/422/429 (`Retry-After`)/413 e 401 (limpa memória/chave/formulário → `expire`); "Usar formulário completo" registra só uma intenção de UI em memória e abre a criação em branco na aba Lançamentos (o rascunho não é transferido nem persistido). Lista e Resumo revalidam no foco por uma revisão em memória (sem cache). Gate **48 suítes / 582 testes** | `docs/auto/DECISOES-F1.md` (D114–D119), spec `F1-T09` §9/§12 |
 | 2026-12-01 | F1-T08-mobile (rodada 1): link do mês vira **"Ver todos os lançamentos"** (não aplica filtro); "Atualizar"/pull mantêm o **último resumo válido** na tela e o skeleton só aparece sem dados (geração descarta resposta antiga); provas de `R$ 300,00`/`R$ 120,00` e da ordem/valores de `despesasPorCategoria`; `lerResumo` endurece `nome`/`descricao`/`contaNome`/`categoriaNome` com a regra da borda (controles/invisíveis/bidi/`<`/`>`, 80/200 — D110) e exige `moeda` do item = envelope (D111); teto defensivo de 1.000 documentado (D112). Gate **46 suítes / 558 testes** | `docs/auto/DECISOES-F1.md` (D110–D113), spec `F1-T08` §8 |
@@ -317,6 +326,22 @@ _Última atualização: 2026-12-01_
   dica/feedback/erros, leitura dos radios de tipo/conta/categoria e alvos de toque). Os testes cobrem comportamento,
   não o visual. 429 por instância (DD-02), 401 dos providers, cache HTTP, backup do token e chave sem Web Crypto
   seguem com F1-T10-mobile/3.4/LGPD.
+- F1-T10-mobile (2026-12-02): **E2E de tela do MVP** entregue em `tests/financas-mvp-e2e.test.tsx` com a árvore
+  real de `app/` e `fetch` no envelope (6 testes; 401 no Resumo/rápido, 409 na conta/lote, flag desligada e
+  storage zero) e o roteiro manual `docs/financas/E2E-MOBILE.md`. `npm test -- --silent` verde em **49 suítes /
+  596 testes**; gate full `npm run verify` verde (typecheck, lint, Jest e export Web/iOS/Android); commit local na
+  `fase/F1`, sem push. Nenhum status do threat model foi promovido e nenhum teste existente foi enfraquecido.
+- F1-T10-mobile (checklist §9/§10): **§9.1 (fluxo do MVP)** e **§9.4 (gate)** passam a ter a evidência do app;
+  **§9.2/§9.3** (401 nos providers, backup do token iOS, caches locais, guarda de build, ATS/HTTPS efetivo) e
+  **§10** (R14/pinning, token/backup, caches, tela sensível, revisão humana) seguem **pendentes do dono**, com
+  dono/gatilho no roteiro e no threat model. A F1-T10 fica 🟨 até a assinatura e o PR.
+- F1-T10-mobile: o roteiro de aparelho **não** foi executado nesta tarefa (modo autônomo): ATS/HTTPS efetivo,
+  ausência de campo de servidor, cache HTTP nativo, backup/restauração do Keychain, app switcher/screenshot (RA8),
+  teclado/Safe Area/leitor de tela e Hermes/sem Web Crypto continuam pendentes do dono. A flag
+  `app.modulos.financas.habilitado` continua `false` em produção.
+- F1-T10-mobile: `src/features/financas/FinancasPlaceholder.tsx` (sem imports desde a F1-T09) **continua no
+  repositório** — a remoção física não é possível neste ambiente; fica como pendência do dono. Revalidar
+  Contas/saldos no foco (D120) também segue com o dono/F2.
 
 ## Notas para a próxima sessão
 - Ciclo: `/proxima-tarefa` → `/spec` (no web) → `/feature <ID>-<parte>` → `/testar` → `/review` → `/wrap-up`. Ordem das partes: API → Web → Mobile.
@@ -457,3 +482,9 @@ _Última atualização: 2026-12-01_
   `financas.test.tsx`, mais os casos de `pagoEm`/422/revisão/sessão (18 na tela) e os de corpo/nome nos serviços.
   Gate full verde em **2026-12-02**: **48 suítes / 590 testes**. Decisões D114–D124. Nenhuma dependência nova e
   nenhum arquivo do web editado.
+- F1-T10-mobile: entregue `tests/financas-mvp-e2e.test.tsx` (árvore real de `app/` via `renderRouter('./app')`,
+  `fetch` no envelope; 6 testes) e `docs/financas/E2E-MOBILE.md` (roteiro de aparelho M1–M7, **não executado**).
+  Valores do resumo seguem o §12.2 da spec `F1-T10`; o E2E confere corpo/`Idempotency-Key`/`versao`, cursor,
+  filtro, lote sem chave, histórico sem IP/UA, flag desligada e Authorization sem `usuarioId`/`espacoId`. Gate full
+  verde em **2026-12-02**: **49 suítes / 596 testes** (590 + 6). Decisões D125–D129. Nenhuma dependência nova,
+  nenhum arquivo do web editado e nenhum status do threat model promovido.
