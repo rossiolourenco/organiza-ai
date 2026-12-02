@@ -214,6 +214,38 @@
 - **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T08 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
   `organiza-ai-web`).
 
+## F1-T09-mobile — lançamento rápido (aba "+") ✅ (2026-12-01)
+
+- **Risco:** sim (escrita financeira com `Idempotency-Key`, memória de padrões e navegação da aba "+").
+- **Spec:** `../organiza-ai-web/docs/specs/F1-T09-lancamento-rapido.md` (Aprovada; contrato de escrita da F1-T03;
+  §12 é a entrega web; §9 mobile). ADR-0003.
+- **Commits:** `8dbedba` (entrega) e `b53a28b` (correções da rodada 1).
+- **Entregue:** `LancamentoRapidoScreen` na aba **"+"** (sem rota/aba nova): despesa, data de hoje (`dataHojeApi`) e
+  `pagoEm` nulo na abertura; descrição com foco, valor em centavos, conta/categoria lembradas **só em memória** (por
+  usuário, ativas e da natureza, fallback da única conta ativa), natureza alternável e "Já foi pago" opcional;
+  `Idempotency-Key` por sessão do formulário, trava de duplo envio e campos bloqueados; `errors[]`, 409/404/413/422/
+  429/401; "Ver lançamentos" e **"Usar formulário completo"** (criação em branco na aba Lançamentos, sem rascunho
+  transferido). Domínio em `src/domain/financas/lancamento-rapido.ts` + `revalidacao.ts` (contador em memória);
+  `OpcaoCampo`/`ErroDoCampo` extraídos e `Input.inputRef` aditivo.
+- **Regras respeitadas:** nenhum cálculo financeiro; nada em `AsyncStorage`/`SecureStore` (teste negativo); memória por
+  usuário/revalidada contra o servidor; 401 limpa chave/formulário/memória e delega ao `expire`.
+- **Revisão:** `reviewer` **aprovado com ressalvas** (1 médio + 8 baixos) e `security-auditor` **sem achado
+  bloqueante/alto** (2 baixos + 2 informativos). Corrigidos: recarga de contas/categorias **no foco** da aba "+"
+  (beco sem saída para quem não tinha conta) preservando rascunho e seleção, memória limpa no logout/`expire` e pedido
+  de formulário completo **por usuário**, `corpoDoLancamento` com allowlist antes do `fetch`, refoco real da descrição
+  após salvar, feedback de sucesso anunciado, nomes de conta/categoria endurecidos e 6 lacunas de teste fechadas
+  (`pagoEm` do "Já foi pago", 422 de chave, revisão no sucesso, guarda do D117, categoria arquivada na fixture e deep
+  link da aba com a flag desligada).
+- **Gate:** `npm run verify` full **verde** (executor e orquestrador em `b53a28b`) — **48 suítes / 590 testes**,
+  typecheck, lint e export Web/iOS/Android.
+- **Limitações/pendências:** validação visual/leitor de tela em aparelho físico; **rascunho do "+" não sobrevive à
+  troca de módulo nem a fechar o app** (sem storage, por decisão); data padrão do rápido no fuso do aparelho (web usa o
+  mesmo critério; alinhar ao `hoje` do espaço fica com F1-T10/owner); revalidar Contas/saldos no foco (pendência
+  F1-T10); `FinancasPlaceholder` agora sem uso (remoção na F1-T10); 429 por instância, 401 dos providers, cache HTTP,
+  backup do token e chave sem Web Crypto seguem com F1-T10/3.4/LGPD.
+- **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T09 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
+  `organiza-ai-web`).
+
 ## F1-T03-mobile — lançamentos (receita/despesa, pago/pendente) ✅ (2026-12-01)
 
 - **Risco:** sim (primeira tela com **valor de lançamento**, escrita financeira, `Idempotency-Key`, `versao` e
