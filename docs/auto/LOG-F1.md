@@ -156,6 +156,35 @@
 - **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T06 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
   `organiza-ai-web`).
 
+## F1-T07-mobile — ajuste de saldo ✅ (2026-12-01)
+
+- **Risco:** sim (escrita que **altera saldo**: `POST/PUT/DELETE /api/financas/ajustes`).
+- **Spec:** `../organiza-ai-web/docs/specs/F1-T07-ajuste-de-saldo.md` (Aprovada; §8 contrato, §4 RN-012/RN-014, §14
+  web como referência). ADR-0003; atenção à D231 do web (flag só depois de o app tratar `AJUSTE`).
+- **Commits:** `8718ac3` (entrega) e `fedf52f` (correções da rodada 1).
+- **Entregue:** modo **"Ajuste de saldo"** no formulário da aba Lançamentos — direção Entrada/Saída
+  (`POSITIVO`/`NEGATIVO`), valor em centavos, data, conta, descrição, observação e `pagoEm` opcional, **sem**
+  categoria/moeda no corpo; `Idempotency-Key` por sessão do formulário; `PUT`/`DELETE /ajustes/{id}` com `versao` e
+  409/404 recarregando a primeira página. Na lista: **sinal da direção** (só exibição), "Sem categoria" e badge
+  próprio; filtro `tipo=AJUSTE`; **fora do lote** (sem checkbox, ignorado no "selecionar todos"); histórico com
+  `direcaoAjuste`. A **falha fechada de `AJUSTE` foi removida** (`TIPOS_NAO_SUPORTADOS`/`LancamentoNaoSuportadoError`
+  não existem mais); tipo fora do contrato continua rejeitado na leitura.
+- **Regras respeitadas:** nenhum cálculo de saldo (o sinal é de exibição); `versao` sempre na edição;
+  `Idempotency-Key` só no POST; nada em `AsyncStorage`/`SecureStore`; 401 no `expire` (carga/escrita/exclusão).
+- **Revisão:** `reviewer` **aprovado com ressalvas** (4 baixos) e `security-auditor` **sem achado
+  bloqueante/alto** (2 baixos). Corrigidos: comentário obsoleto do contrato, `corpoDoAjuste()` validando o corpo
+  **antes do `fetch`** (allowlist de direção, valor, data, conta, `pagoEm`, textos e `versao`, sem campo a mais),
+  prova da URL do `DELETE` em `/api/financas/ajustes/{id}` (o mock respondia 204 a qualquer rota) e edição de ajuste
+  pago preservando/limpando `pagoEm`; RA8/SM8 passaram a citar ajustes (risco **aceito** e severidade mantidos).
+- **Gate:** `npm run verify` full **verde** (executor e orquestrador em `fedf52f`) — **43 suítes / 527 testes**,
+  typecheck, lint e export Web/iOS/Android.
+- **Limitações/pendências:** validação visual/leitor de tela em aparelho físico; `direcaoAjuste` nulo num `AJUSTE` é
+  tratado como resposta fora do contrato (retry) — mais estrito que o web; rota legada/teto/`Deprecation`, 429 por
+  instância, 401 dos providers, cache HTTP e backup do token seguem com F1-T10/3.4/LGPD. **A flag
+  `app.modulos.financas.habilitado` continua `false`** (D231 atendida; ligar só no fechamento da fase/release).
+- **Registro no web:** `docs/financas/ROADMAP-4.0.md` F1-T07 ✅ e `docs/PROGRESS.md` com a `-mobile` (sem commit no
+  `organiza-ai-web`).
+
 ## F1-T03-mobile — lançamentos (receita/despesa, pago/pendente) ✅ (2026-12-01)
 
 - **Risco:** sim (primeira tela com **valor de lançamento**, escrita financeira, `Idempotency-Key`, `versao` e
